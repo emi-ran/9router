@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSettings, validateApiKey } from "@/lib/localDb";
+import { getApiKeyPolicy } from "@/lib/db/repos/apiKeysRepo.js";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
 import {
   ACCESS_TOKEN_COOKIE,
@@ -133,6 +134,41 @@ function extractApiKey(request) {
   return request.nextUrl.searchParams?.get("key") || null;
 }
 
+// Restrict event keys before local and CLI bypasses. Rewrites run after this guard.
+function isEventKeyRoute(pathname, method) {
+  let path = pathname;
+  if (path === "/responses" || path === "/codex" || path.startsWith("/codex/")) path = "/api/v1/responses";
+  else if (path.startsWith("/v1/v1/")) path = `/api/v1/${path.slice(7)}`;
+  else if (path.startsWith("/v1/")) path = `/api/v1/${path.slice(4)}`;
+  const routes = new Set([
+    "/api/v1/chat/completions", "/api/v1/responses", "/api/v1/responses/compact",
+    "/api/v1/messages", "/api/v1/images/generations", "/api/v1/live",
+  ]);
+  if (method === "OPTIONS") return routes.has(path) || path === "/api/v1/models";
+  if (method === "POST") return routes.has(path);
+  if (method === "GET") return path === "/api/v1/models";
+  return method === "DELETE" && /^\/api\/v1\/live\/[^/]+$/.test(path);
+}
+
+async function eventKeyGate(request, pathname) {
+  const acceptedKey = extractApiKey(request);
+  const suppliedHeader = request.headers.get("x-api-key");
+  const unsupportedKeys = [
+    request.headers.get("x-goog-api-key"),
+    request.nextUrl.searchParams?.get("key"),
+    suppliedHeader !== acceptedKey ? suppliedHeader : null,
+  ].filter(Boolean);
+  // Check every presented credential so one header cannot hide a restricted key.
+  for (const key of unsupportedKeys) {
+    if (key.startsWith("sk-event-") || await getApiKeyPolicy(key)) return false;
+  }
+  if (!acceptedKey || unsupportedKeys.includes(acceptedKey)) return null;
+  const policy = await getApiKeyPolicy(acceptedKey);
+  if (!policy) return acceptedKey.startsWith("sk-event-") ? false : null;
+  return isPublicLlmApi(pathname) && isEventKeyRoute(pathname, request.method)
+    && await validateApiKey(acceptedKey);
+}
+
 async function hasValidApiKey(request) {
   const apiKey = extractApiKey(request);
   if (!apiKey) return false;
@@ -192,6 +228,15 @@ export const __test__ = {
 
 export async function proxy(request) {
   const { pathname } = request.nextUrl;
+
+  // A restricted credential never inherits dashboard or loopback privileges.
+  try {
+    if (await eventKeyGate(request, pathname) === false) {
+      return NextResponse.json({ error: "API key is not permitted for this route" }, { status: 403 });
+    }
+  } catch {
+    return NextResponse.json({ error: "Unable to verify API key policy" }, { status: 403 });
+  }
 
   // Local-only gate for spawn-capable / host-secret routes.
   if (LOCAL_ONLY_PATHS.some((p) => pathname.startsWith(p))) {

@@ -1,4 +1,5 @@
 import { getSettings, getProviderConnections } from "@/lib/localDb";
+import { chargeEventKey, checkEventKey, getApiKeyPolicy } from "@/lib/auth/eventApiKey.js";
 import {
   extractApiKey, isValidApiKey, getProviderCredentials, markAccountUnavailable, clearAccountError,
 } from "@/sse/services/auth.js";
@@ -199,6 +200,11 @@ export async function handleVoiceCreate(request) {
   try {
     const key = await authorize(request);
     if (!key) return errorResponse(401, "Valid API key required");
+    const eventPolicy = await getApiKeyPolicy(key);
+    if (eventPolicy) {
+      const denial = await checkEventKey(key, eventPolicy, "live");
+      if (denial) return errorResponse(...denial);
+    }
     const settings = await getSettings();
     if (settings?.voiceEnabled !== true) return errorResponse(403, "Codex voice is disabled");
 
@@ -207,6 +213,11 @@ export async function handleVoiceCreate(request) {
     const parsed = parseCreateBody(await readJsonBody(request));
     reservation = reserveSlot();
     if (!reservation) return errorResponse(429, "Voice call capacity reached");
+
+    if (eventPolicy) {
+      const denial = await chargeEventKey(key, eventPolicy.liveUsd, eventPolicy);
+      if (denial) return errorResponse(...denial);
+    }
 
     // Not tied to the client: a disconnect must not lose the call id of an upstream call already created.
     const signal = AbortSignal.timeout(CREATE_TIMEOUT_MS);
@@ -218,14 +229,14 @@ export async function handleVoiceCreate(request) {
       connectionId: call.connectionId,
       sessionId: call.sessionId,
       voiceSessionId: call.voiceSessionId,
-      expiresAt: Date.now() + CALL_LIMIT_MS,
+      expiresAt: Math.min(Date.now() + CALL_LIMIT_MS, eventPolicy ? Date.parse(eventPolicy.expiresAt) : Infinity),
       timer: null,
       closing: null,
     };
     // The only commit failure is an upstream id that is already registered. That is the same call,
     // so it must not be hung up here (that would close the registered call); answer 502 instead.
     if (!reservation.commit(entry)) throw new VoiceError(502, "Codex voice call failed");
-    entry.timer = setTimeout(() => { void expireCall(entry); }, CALL_LIMIT_MS);
+    entry.timer = setTimeout(() => { void expireCall(entry); }, Math.max(0, entry.expiresAt - Date.now()));
 
     try {
       await clearAccountError(call.connectionId, call.credentials, VOICE_SCOPE);

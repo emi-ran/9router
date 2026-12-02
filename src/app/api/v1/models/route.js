@@ -5,6 +5,9 @@ import { getDisabledModels } from "@/lib/disabledModelsDb";
 import { codexTranscriptionModels } from "@/mine/stt/catalog.js";
 import { getCapabilitiesForModel, aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
+import { eventModelAllowed, getApiKeyPolicy } from "@/lib/auth/eventApiKey.js";
+import { extractApiKey } from "@/sse/services/auth.js";
+import { getImageAdapter } from "open-sse/handlers/imageProviders/index.js";
 
 const CHAT_PROVIDERS = new Set(["antigravity", "codex", "opencode", "claude"]);
 const aliasToId = { ...Object.fromEntries(Object.entries(PROVIDER_ID_TO_ALIAS).map(([id, alias]) => [alias, id])), ...ALIAS_TO_ID };
@@ -13,7 +16,7 @@ const providerId = (alias) => aliasToId[alias] || alias;
 const seatModel = (seat, slash) => seat.slice(slash + 1).replace(/\([^()]+\)\s*$/, "").trim();
 const kindsFor = (id) => AI_PROVIDERS[id]?.serviceKinds || (CHAT_PROVIDERS.has(id) ? ["llm"] : []);
 
-export async function buildModelsList(kindFilter) {
+export async function buildModelsList(kindFilter, { activeOnly = false } = {}) {
   const [connections, combos, customModels, disabled, aliases] = await Promise.all([
     getProviderConnections(), getCombos(), getCustomModels(), getDisabledModels(), getModelAliases(),
   ]);
@@ -24,6 +27,15 @@ export async function buildModelsList(kindFilter) {
     if (!AI_PROVIDERS[owner] || !kindsFor(owner).includes(kind)) return;
     if (kind === "llm" && !CHAT_PROVIDERS.has(owner)) return;
     if (!kindFilter.includes(kind)) return;
+    if (activeOnly) {
+      const adapter = kind === "image" ? getImageAdapter(owner) : null;
+      const providerConnections = active.filter((c) => c.provider === owner
+        && (!adapter?.canUseCredentials || adapter.canUseCredentials(c)));
+      if (kind === "image" && (!adapter || (!providerConnections.length && !noAuthIds.includes(owner)))) return;
+      const lists = providerConnections.map((c) => c.providerSpecificData?.enabledModels);
+      if (lists.length && lists.every((list) => Array.isArray(list) && list.length > 0)
+        && !lists.some((list) => list.includes(id) || list.includes(`${alias}/${id}`))) return;
+    }
     if (disabled[alias]?.includes(id) || disabled[owner]?.includes(id)) return;
     const entry = { id: `${alias}/${id}`, object: "model", owned_by: alias };
     if (CHAT_PROVIDERS.has(owner)) {
@@ -45,14 +57,20 @@ export async function buildModelsList(kindFilter) {
   const activeIds = new Set(active.map((c) => c.provider));
   const deactivatedIds = new Set(connections.filter((c) => c.isActive === false && !activeIds.has(c.provider)).map((c) => c.provider));
   const noAuthIds = Object.entries(FREE_PROVIDERS).filter(([id, provider]) => AI_PROVIDERS[id] && provider.noAuth && !deactivatedIds.has(id)).map(([id]) => id);
-  const ids = (active.length ? [...new Set([...activeIds, ...noAuthIds])] : Object.keys(AI_PROVIDERS))
+  const ids = (activeOnly || active.length ? [...new Set([...activeIds, ...noAuthIds])] : Object.keys(AI_PROVIDERS))
     .filter((id) => !deactivatedIds.has(id));
   for (const id of ids) {
     const alias = PROVIDER_ID_TO_ALIAS[id] || getProviderAlias(id);
     const conn = active.find((c) => c.provider === id);
     const enabled = conn?.providerSpecificData?.enabledModels;
+    const addTarget = (modelId) => {
+      if (!activeOnly) return add(alias, modelId);
+      const known = (PROVIDER_MODELS[alias] || []).find((model) => model.id === modelId)
+        || customModels.find((model) => providerId(model.providerAlias) === id && model.id === modelId);
+      add(alias, modelId, (known && getModelKind(known)) || "llm");
+    };
     for (const model of PROVIDER_MODELS[alias] || []) {
-      if (Array.isArray(enabled) && enabled.length && !enabled.includes(model.id)) continue;
+      if (!activeOnly && Array.isArray(enabled) && enabled.length && !enabled.includes(model.id)) continue;
       add(alias, model.id, getModelKind(model) || "llm");
     }
     for (const model of customModels) {
@@ -61,10 +79,11 @@ export async function buildModelsList(kindFilter) {
     for (const target of Object.values(aliases || {})) {
       if (typeof target !== "string") continue;
       const slash = target.indexOf("/");
-      if (slash > 0 && providerId(target.slice(0, slash)) === id) add(alias, target.slice(slash + 1));
+      if (slash > 0 && providerId(target.slice(0, slash)) === id) addTarget(target.slice(slash + 1));
     }
-    for (const model of Array.isArray(enabled) ? enabled : []) {
-      if (typeof model === "string" && model.trim()) add(alias, model.replace(new RegExp(`^${alias}/`), ""));
+    const explicitModels = activeOnly ? active.filter((c) => c.provider === id).flatMap((c) => c.providerSpecificData?.enabledModels || []) : enabled;
+    for (const model of Array.isArray(explicitModels) ? explicitModels : []) {
+      if (typeof model === "string" && model.trim()) addTarget(model.replace(new RegExp(`^${alias}/`), ""));
     }
     if (AI_PROVIDERS[id]?.searchConfig) add(alias, "search", "webSearch");
     if (AI_PROVIDERS[id]?.fetchConfig) add(alias, "fetch", "webFetch");
@@ -97,7 +116,7 @@ export async function buildModelsList(kindFilter) {
     const min = (key) => { const values = caps.map((c) => c?.[key]).filter(Number.isFinite); return values.length ? Math.min(...values) : undefined; };
     return { context_length: min("contextWindow"), max_completion_tokens: min("maxOutput") };
   };
-  for (const combo of combos) {
+  for (const combo of activeOnly ? [] : combos) {
     if (!kindFilter.includes(combo.kind || "llm") || !validCombo(combo)) continue;
     const entry = { id: combo.name, object: "model", owned_by: "combo" };
     if (combo.kind === "webSearch" || combo.kind === "webFetch") entry.kind = combo.kind;
@@ -108,7 +127,7 @@ export async function buildModelsList(kindFilter) {
     entries.set(entry.id, entry);
     if (!combo.kind || combo.kind === "llm") Object.assign(entry, limitsFor(combo));
   }
-  return [...entries.values(), ...codexTranscriptionModels(connections, disabled, kindFilter)];
+  return activeOnly ? [...entries.values()] : [...entries.values(), ...codexTranscriptionModels(connections, disabled, kindFilter)];
 }
 
 export async function OPTIONS() {
@@ -118,8 +137,17 @@ export async function OPTIONS() {
 export async function GET(request) {
   try {
     const kind = request && new URL(request.url).searchParams.get("kind");
-    const kinds = kind === "stt" || kind === "tts" ? [kind] : ["llm"];
-    return Response.json({ object: "list", data: await buildModelsList(kinds) }, { headers: { "Access-Control-Allow-Origin": "*" } });
+    const key = request ? extractApiKey(request) : null;
+    const policy = key ? await getApiKeyPolicy(key) : null;
+    const kinds = kind === "stt" || kind === "tts" || (kind === "image" && policy) ? [kind] : ["llm"];
+    let models = await buildModelsList(kinds);
+    if (policy) {
+      const allowed = kind === "image" && policy.imageEnabled
+        ? policy.imageModels
+        : kind && kind !== "llm" ? [] : policy.chatModels;
+      models = models.filter(({ id }) => eventModelAllowed(allowed, id));
+    }
+    return Response.json({ object: "list", data: models }, { headers: { "Access-Control-Allow-Origin": "*" } });
   } catch (error) {
     console.error("Error fetching models:", error);
     return Response.json({ error: { message: "Failed to list models", type: "server_error" } }, { status: 500 });

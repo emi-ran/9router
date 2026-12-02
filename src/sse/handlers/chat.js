@@ -9,6 +9,7 @@ import {
 } from "../services/auth.js";
 import { handleAntigravityQuotaError, clearAntigravityStrikes } from "../services/antigravityQuota.js";
 import { getSettings } from "@/lib/localDb";
+import { chargeEventKey, checkEventKey, eventModelId, getApiKeyPolicy } from "@/lib/auth/eventApiKey.js";
 import { getModelInfo, getComboModels } from "../services/model.js";
 import { handleChatCore } from "open-sse/handlers/chatCore.js";
 import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
@@ -92,6 +93,13 @@ async function handleChatRequest(request, clientRawRequest = null) {
     return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
   }
 
+  const eventPolicy = apiKey ? await getApiKeyPolicy(apiKey) : null;
+  if (!eventPolicy && apiKey?.startsWith("sk-event-")) return errorResponse(401, "API key is invalid");
+  if (eventPolicy) {
+    if (!eventModelId(modelStr)) return errorResponse(403, "Event keys require a provider/model ID");
+    return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, null, eventPolicy);
+  }
+
   // Bypass naming/warmup requests before combo rotation to avoid wasting rotation slots
   const userAgent = request?.headers?.get("user-agent") || "";
   const bypassResponse = handleBypassRequest(body, modelStr, userAgent, !!settings.ccFilterNaming);
@@ -173,7 +181,7 @@ async function handleChatRequest(request, clientRawRequest = null) {
 /**
  * Handle single model chat request
  */
-async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null) {
+async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null, eventPolicy = null) {
   const modelInfo = await getModelInfo(modelStr);
 
   // If provider is null, this might be a combo name - check and handle
@@ -231,6 +239,11 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
   const { provider, model } = modelInfo;
   if (!["antigravity", "codex", "opencode", "claude"].includes(provider)) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Unsupported chat provider");
 
+  if (eventPolicy) {
+    const denial = await checkEventKey(apiKey, eventPolicy, "chat", `${provider}/${model}`);
+    if (denial) return errorResponse(...denial);
+  }
+
   // Routing shown in the unified "▶" line (client model → provider/model)
 
   // Extract userAgent from request
@@ -277,6 +290,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     // Use shared chatCore
     const chatSettings = await getSettings();
     const providerThinking = (chatSettings.providerThinking || {})[provider] || null;
+    if (eventPolicy) {
+      const denial = await chargeEventKey(apiKey, eventPolicy.chatUsd, eventPolicy);
+      if (denial) return errorResponse(...denial);
+    }
     const result = await handleChatCore({
       body: { ...body, model: `${provider}/${model}` },
       modelInfo: { provider, model },

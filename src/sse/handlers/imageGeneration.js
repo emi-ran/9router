@@ -6,6 +6,7 @@ import {
   isValidApiKey,
 } from "../services/auth.js";
 import { getSettings } from "@/lib/localDb";
+import { chargeEventKey, checkEventKey, eventModelId, getApiKeyPolicy } from "@/lib/auth/eventApiKey.js";
 import { getModelInfo, getComboModels } from "../services/model.js";
 import { getProviderByAlias } from "@/shared/constants/providers";
 import { isServiceKindAllowed } from "@/mine/providers/mediaKinds.js";
@@ -46,6 +47,14 @@ export async function handleImageGeneration(request) {
   if (!modelStr) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
   if (!body.prompt) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: prompt");
 
+  const eventPolicy = apiKey ? await getApiKeyPolicy(apiKey) : null;
+  if (!eventPolicy && apiKey?.startsWith("sk-event-")) return errorResponse(401, "API key is invalid");
+  if (eventPolicy) {
+    if (!eventModelId(modelStr)) return errorResponse(403, "Event keys require a provider/model ID");
+    if (body.n != null && body.n !== 1) return errorResponse(400, "Event keys allow one image per request");
+    return handleSingleModelImage(body, modelStr, { wantsStream, binaryOutput, preferredConnectionId, apiKey, eventPolicy });
+  }
+
   // Combo expansion: model may be a combo name → run fallback/round-robin across models
   const comboModels = await getComboModels(modelStr);
   if (comboModels) {
@@ -67,7 +76,7 @@ export async function handleImageGeneration(request) {
   return handleSingleModelImage(body, modelStr, { wantsStream, binaryOutput, preferredConnectionId });
 }
 
-async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutput, preferredConnectionId } = {}) {
+async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutput, preferredConnectionId, apiKey, eventPolicy } = {}) {
   const slash = typeof modelStr === "string" ? modelStr.indexOf("/") : -1;
   const mediaProvider = slash > 0 ? getProviderByAlias(modelStr.slice(0, slash)) : null;
   const modelInfo = mediaProvider && mediaProvider.serviceKinds?.includes("image")
@@ -80,6 +89,11 @@ async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutpu
   // Fork policy: only providers allowed for the "image" kind may generate images.
   if (!isServiceKindAllowed(provider, "image")) {
     return errorResponse(HTTP_STATUS.BAD_REQUEST, `Provider ${provider} does not support image generation`);
+  }
+
+  if (eventPolicy) {
+    const denial = await checkEventKey(apiKey, eventPolicy, "image", `${provider}/${model}`);
+    if (denial) return errorResponse(...denial);
   }
 
   // Credentialed providers — fallback loop
@@ -115,6 +129,10 @@ async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutpu
       continue;
     }
 
+    if (eventPolicy) {
+      const denial = await chargeEventKey(apiKey, eventPolicy.imageUsd, eventPolicy);
+      if (denial) return errorResponse(...denial);
+    }
     const result = await handleImageGenerationCore({
       body,
       modelInfo: { provider, model },

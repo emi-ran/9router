@@ -48,6 +48,26 @@ explicitly through `NODE_EXTRA_CA_CERTS` before starting Node. Do not use
 `NODE_TLS_REJECT_UNAUTHORIZED=0`. `strictProxy` still controls direct fallback for
 ordinary proxy connection failures; it is independent of certificate verification.
 
+## Event API keys
+
+Create an event key in **Endpoint → API Keys** and set its expiry, USD budget
+and feature permissions. Select chat and image models from their active
+catalogs. The dashboard converts the local expiry time to UTC. Live also
+requires the server-wide setting in **Server Settings**.
+
+The budget uses fixed USD prices set by the administrator. The gateway debits
+each chat attempt, image generation attempt or Live session before starting it.
+Attempts that fail after dispatch still use credit. Restricted keys use direct
+provider/model IDs and can access the enabled chat, Responses, messages, image
+generation, Live and model-list routes. Keep dashboard login enabled when
+sharing the gateway.
+
+Use a key's three-dot menu to edit or rotate it. Click outside the menu or
+press Escape to close it. Editing a key preserves its spending history, including when the budget falls
+below the amount already spent. Rotating a key replaces the secret immediately
+and preserves its balance and policy. Ordinary keys keep their existing
+behavior. Database exports include key policies and spent credit.
+
 ## Connect and route
 
 Dashboard Providers connects Codex/Antigravity OAuth accounts. OpenCode Free
@@ -64,6 +84,11 @@ Combos retain fallback, round-robin and fusion. Vision adapter selects only
 retained, capable chat models. Missing capability returns explicit HTTP 400;
 conversation history and images are not discarded to make request fit.
 Usage, quota tracking, proxy pools, API keys and password dashboard login remain.
+
+Usage → API keys shows daily recorded requests, tokens and estimated token
+cost, plus the last retained usage record for each current key. Event keys
+also show lifetime fixed charges separately. Earlier usage cannot be linked
+after a key is rotated, and daily fixed-charge totals are not recorded.
 Remember-me and CSRF controls remain; dashboard SSO does not.
 Dashboard language is English only. Legacy locale cookies render English without
 rewriting stored data. `POST /api/locale` accepts `en`; other values return HTTP 400.

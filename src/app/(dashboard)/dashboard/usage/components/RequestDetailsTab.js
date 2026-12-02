@@ -8,31 +8,6 @@ import Pagination from "@/shared/components/Pagination";
 import { cn } from "@/shared/utils/cn";
 import { AI_PROVIDERS, getProviderByAlias } from "@/shared/constants/providers";
 
-let providerNameCache = null;
-let providerNodesCache = null;
-
-async function fetchProviderNames() {
-  if (providerNameCache && providerNodesCache) {
-    return { providerNameCache, providerNodesCache };
-  }
-
-  const nodesRes = await fetch("/api/provider-nodes");
-  const nodesData = await nodesRes.json();
-  const nodes = nodesData.nodes || [];
-  providerNodesCache = {};
-
-  for (const node of nodes) {
-    providerNodesCache[node.id] = node.name;
-  }
-
-  providerNameCache = {
-    ...AI_PROVIDERS,
-    ...providerNodesCache
-  };
-
-  return { providerNameCache, providerNodesCache };
-}
-
 function getProviderName(providerId, cache) {
   if (!providerId) return providerId;
   if (!cache) return providerId;
@@ -121,11 +96,10 @@ export default function RequestDetailsTab() {
   const fetchProviders = useCallback(async () => {
     try {
       const res = await fetch("/api/usage/providers");
+      if (!res.ok) throw new Error(`Provider request failed (${res.status})`);
       const data = await res.json();
       setProviders(data.providers || []);
-
-      const cache = await fetchProviderNames();
-      setProviderNameCache(cache.providerNameCache);
+      setProviderNameCache(Object.fromEntries((data.providers || []).map(({ id, name }) => [id, name])));
     } catch (error) {
       console.error("Failed to fetch providers:", error);
     }

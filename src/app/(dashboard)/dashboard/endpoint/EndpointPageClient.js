@@ -17,12 +17,20 @@ import useSettingsStore from "@/store/settingsStore";
 import EndpointRow from "./components/EndpointRow";
 import Tooltip from "./components/Tooltip";
 import SecurityWarning from "./components/SecurityWarning";
+import EventKeyFields, { initialEventPolicy, parseEventPolicy } from "./components/EventKeyFields";
 export default function APIPageClient({ machineId }) {
   const [keys, setKeys] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
   const [createdKey, setCreatedKey] = useState(null);
+  const [secretTitle, setSecretTitle] = useState("API Key Created");
+  const [editingKey, setEditingKey] = useState(null);
+  const [listError, setListError] = useState("");
+  const [eventMode, setEventMode] = useState(false);
+  const [eventPolicy, setEventPolicy] = useState(initialEventPolicy);
+  const [keyError, setKeyError] = useState("");
+  const [creatingKey, setCreatingKey] = useState(false);
   const [confirmState, setConfirmState] = useState(null);
 
   const [requireApiKey, setRequireApiKey] = useState(false);
@@ -55,6 +63,28 @@ export default function APIPageClient({ machineId }) {
 
   // API key visibility toggle state
   const [visibleKeys, setVisibleKeys] = useState(new Set());
+  const keyListRef = useRef(null);
+
+  useEffect(() => {
+    const getOpenMenu = () => keyListRef.current?.querySelector("details[open]");
+    const closeOnOutsideClick = (event) => {
+      const menu = getOpenMenu();
+      if (menu && !menu.contains(event.target)) menu.open = false;
+    };
+    const closeOnEscape = (event) => {
+      if (event.key !== "Escape") return;
+      const menu = getOpenMenu();
+      if (!menu) return;
+      menu.open = false;
+      if (menu.contains(document.activeElement)) menu.querySelector("summary")?.focus();
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick, true);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick, true);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, []);
 
   // Client-side local/remote detection (UI hint only, not a security gate)
   const [isRemoteHost, setIsRemoteHost] = useState(false);
@@ -354,22 +384,37 @@ export default function APIPageClient({ machineId }) {
   const handleCreateKey = async () => {
     if (!newKeyName.trim()) return;
 
+    setKeyError("");
+    let policy;
+    if (eventMode) {
+      const result = parseEventPolicy(eventPolicy);
+      if (result.error) { setKeyError(result.error); return; }
+      policy = result.policy;
+    }
+    setCreatingKey(true);
     try {
       const res = await fetch("/api/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newKeyName }),
+        body: JSON.stringify({ name: newKeyName.trim(), ...(policy ? { policy } : {}) }),
       });
       const data = await res.json();
 
       if (res.ok) {
+        setSecretTitle("API Key Created");
         setCreatedKey(data.key);
         await fetchData();
         setNewKeyName("");
+        setEventMode(false);
+        setEventPolicy(initialEventPolicy);
         setShowAddModal(false);
+      } else {
+        setKeyError(data.error || "Failed to create key.");
       }
     } catch (error) {
-      console.log("Error creating key:", error);
+      setKeyError(error.message || "Failed to create key.");
+    } finally {
+      setCreatingKey(false);
     }
   };
 
@@ -399,22 +444,84 @@ export default function APIPageClient({ machineId }) {
   const handleToggleKey = async (id, isActive) => {
     try {
       const res = await fetch(`/api/keys/${id}`, {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive }),
       });
       if (res.ok) {
         setKeys(prev => prev.map(k => k.id === id ? { ...k, isActive } : k));
+        setListError("");
+      } else {
+        const data = await res.json();
+        setListError(data.error || "Failed to update key.");
       }
     } catch (error) {
-      console.log("Error toggling key:", error);
+      setListError(error.message || "Failed to update key.");
     }
   };
 
-  const maskKey = (fullKey) => {
-    if (!fullKey || fullKey.length <= 10) return fullKey || "";
-    return fullKey.slice(0, 6) + "•".repeat(fullKey.length - 10) + fullKey.slice(-4);
+  const openEditKey = (key) => {
+    setEditingKey(key);
+    setNewKeyName(key.name);
+    setEventMode(!!key.policy);
+    if (key.policy) {
+      const localDate = new Date(key.policy.expiresAt);
+      const localTime = new Date(localDate.getTime() - localDate.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      setEventPolicy({ ...initialEventPolicy, ...key.policy, expiresAt: localTime,
+        budgetUsd: String(key.policy.budgetUsd), chatModels: key.policy.chatModels || [],
+        imageModels: key.policy.imageModels || [],
+        chatUsd: String(key.policy.chatUsd ?? ""), imageUsd: String(key.policy.imageUsd ?? ""), liveUsd: String(key.policy.liveUsd ?? "") });
+    } else setEventPolicy(initialEventPolicy);
+    setKeyError("");
+    setShowAddModal(true);
   };
+
+  const handleEditKey = async () => {
+    setKeyError("");
+    let policy;
+    if (eventMode) {
+      const result = parseEventPolicy(eventPolicy, { allowExpired: true });
+      if (result.error) { setKeyError(result.error); return; }
+      policy = result.policy;
+    }
+    setCreatingKey(true);
+    try {
+      const res = await fetch(`/api/keys/${editingKey.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newKeyName.trim(), ...(policy ? { policy } : {}) }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setKeyError(data.error || "Failed to update key."); return; }
+      await fetchData();
+      setShowAddModal(false);
+      setEditingKey(null);
+      setNewKeyName("");
+      setEventMode(false);
+      setEventPolicy(initialEventPolicy);
+    } catch (error) { setKeyError(error.message || "Failed to update key."); }
+    finally { setCreatingKey(false); }
+  };
+
+  const handleRotateKey = (key) => {
+    setConfirmState({
+      title: "Rotate API Key",
+      message: `Rotate "${key.name}"? The old token stops working immediately. Usage and permissions will be preserved.`,
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          const res = await fetch(`/api/keys/${key.id}/rotate`, { method: "POST" });
+          const data = await res.json();
+          if (!res.ok) { setListError(data.error || "Failed to rotate key."); return; }
+          setSecretTitle("API Key Rotated");
+          setCreatedKey(data.key.key);
+          setListError("");
+          await fetchData();
+        } catch (error) { setListError(error.message || "Failed to rotate key."); }
+      },
+    });
+  };
+
+  const maskKey = (fullKey) => fullKey ? `••••${fullKey.slice(-4)}` : "";
 
   const toggleKeyVisibility = (keyId) => {
     setVisibleKeys(prev => {
@@ -616,6 +723,26 @@ export default function APIPageClient({ machineId }) {
         )}
       </Card>
 
+      <Card id="server-settings">
+        <h2 className="text-lg font-semibold flex items-center gap-2 mb-4">
+          <span className="material-symbols-outlined text-primary">settings</span>
+          Server Settings
+        </h2>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="font-medium">Live calls for this server</p>
+            <p className="text-sm text-text-muted">
+              Unofficial; uses Codex account quota and always requires an API key. Event keys also need their own Live permission.
+            </p>
+          </div>
+          <Toggle
+            aria-label="Live calls for this server"
+            checked={voiceEnabled}
+            onChange={() => handleVoiceEnabled(!voiceEnabled)}
+          />
+        </div>
+      </Card>
+
       {/* API Keys */}
       <Card id="require-api-key">
         <div className="flex items-center justify-between mb-4">
@@ -647,18 +774,6 @@ export default function APIPageClient({ machineId }) {
           </div>
         )}
 
-        <div className="flex items-center justify-between pb-4 mb-4 border-b border-border">
-          <div>
-            <p className="font-medium">Voice calls (/v1/live)</p>
-            <p className="text-sm text-text-muted">
-              Unofficial. Spends Codex account quota. Always requires an API key, even when Require API key is off.
-            </p>
-          </div>
-          <Toggle
-            checked={voiceEnabled}
-            onChange={() => handleVoiceEnabled(!voiceEnabled)}
-          />
-        </div>
 
         {keys.length === 0 ? (
           <div className="text-center py-12">
@@ -672,74 +787,33 @@ export default function APIPageClient({ machineId }) {
             </Button>
           </div>
         ) : (
-          <div className="flex flex-col">
+          <div className="flex flex-col" ref={keyListRef}>
+            {listError && <p role="alert" className="mb-2 text-sm text-red-500">{listError}</p>}
             {keys.map((key) => (
-              <div
-                key={key.id}
-                className={`group flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 border-b border-black/[0.03] dark:border-white/[0.03] last:border-b-0 ${key.isActive === false ? "opacity-60" : ""}`}
-              >
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium">{key.name}</p>
-                  <div className="flex items-center gap-2 mt-1 min-w-0">
-                    <code className="text-xs text-text-muted font-mono truncate max-w-[200px] sm:max-w-none">
-                      {visibleKeys.has(key.id) ? key.key : maskKey(key.key)}
-                    </code>
-                    <div className="flex h-7 shrink-0 items-center gap-1">
-                      <button
-                        onClick={() => toggleKeyVisibility(key.id)}
-                        className="flex size-7 items-center justify-center rounded-md p-0 text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
-                        title={visibleKeys.has(key.id) ? "Hide key" : "Show key"}
-                      >
-                        <span className="material-symbols-outlined text-[14px]">
-                          {visibleKeys.has(key.id) ? "visibility_off" : "visibility"}
-                        </span>
-                      </button>
-                      <button
-                        onClick={() => copy(key.key, key.id)}
-                        className="flex size-7 items-center justify-center rounded-md p-0 text-text-muted transition-colors hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
-                      >
-                        <span className="material-symbols-outlined text-[14px]">
-                          {copied === key.id ? "check" : "content_copy"}
-                        </span>
-                      </button>
-                    </div>
+              <div key={key.id} className="flex items-center gap-3 border-b border-border py-2 last:border-b-0">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                    <span className="font-medium truncate">{key.name}</span>
+                    <code className="text-xs text-text-muted break-all">{visibleKeys.has(key.id) ? key.key : maskKey(key.key)}</code>
+                    <span className={`text-xs ${key.isActive === false ? "text-orange-500" : "text-text-muted"}`}>{key.isActive === false ? "Paused" : "Active"}</span>
                   </div>
-                  <p className="text-xs text-text-muted mt-1">
-                    Created {new Date(key.createdAt).toLocaleDateString()}
-                  </p>
-                  {key.isActive === false && (
-                    <p className="text-xs text-orange-500 mt-1">Paused</p>
-                  )}
+                  {key.policy && <p className="mt-1 text-xs text-text-muted">Event · ${Math.max(0, Number(key.policy.budgetUsd) - Number(key.spentUsd || 0)).toFixed(2)} remaining · Expires {new Date(key.policy.expiresAt).toLocaleString()}</p>}
                 </div>
-                <div className="flex h-10 shrink-0 items-center justify-end gap-2 self-end sm:self-center">
-                  <Toggle
-                    size="sm"
-                    className="h-10"
-                    checked={key.isActive ?? true}
-                    onChange={(checked) => {
-                      if (key.isActive && !checked) {
-                        setConfirmState({
-                          title: "Pause API Key",
-                          message: `Pause API key "${key.name}"?\n\nThis key will stop working immediately but can be resumed later.`,
-                          onConfirm: async () => {
-                            setConfirmState(null);
-                            handleToggleKey(key.id, checked);
-                          }
-                        });
-                      } else {
-                        handleToggleKey(key.id, checked);
-                      }
-                    }}
-                    title={key.isActive ? "Pause key" : "Resume key"}
-                  />
-                  <button
-                    onClick={() => handleDeleteKey(key.id)}
-                    title="Delete API key"
-                    className="flex size-10 items-center justify-center rounded-lg p-0 text-red-500 opacity-100 transition-colors hover:bg-red-500/10 sm:opacity-0 sm:group-hover:opacity-100"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">delete</span>
-                  </button>
-                </div>
+                <details className="relative shrink-0" name="api-key-actions">
+                  <summary aria-label={`Actions for ${key.name}`} className="flex size-10 cursor-pointer list-none items-center justify-center rounded-lg text-text-muted hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary dark:hover:bg-white/5">
+                    <span className="material-symbols-outlined" aria-hidden="true">more_vert</span>
+                  </summary>
+                  <div className="absolute right-0 z-20 w-44 rounded-lg border border-border bg-surface p-1 shadow-lg" onClick={(e) => { if (e.target.closest("button")) e.currentTarget.parentElement.open = false; }}>
+                    {[
+                      [visibleKeys.has(key.id) ? "Hide key" : "Reveal key", () => toggleKeyVisibility(key.id)],
+                      [copied === key.id ? "Copied" : "Copy key", () => copy(key.key, key.id)],
+                      ["Edit", () => openEditKey(key)],
+                      ["Rotate", () => handleRotateKey(key)],
+                      [key.isActive === false ? "Resume" : "Pause", () => handleToggleKey(key.id, key.isActive === false)],
+                      ["Delete", () => handleDeleteKey(key.id)],
+                    ].map(([label, action]) => <button key={label} type="button" onClick={action} className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-black/5 focus-visible:bg-black/5 dark:hover:bg-white/5 dark:focus-visible:bg-white/5">{label}</button>)}
+                  </div>
+                </details>
               </div>
             ))}
           </div>
@@ -749,27 +823,39 @@ export default function APIPageClient({ machineId }) {
       {/* Add Key Modal */}
       <Modal
         isOpen={showAddModal}
-        title="Create API Key"
+        title={editingKey ? "Edit API Key" : "Create API Key"}
         onClose={() => {
           setShowAddModal(false);
+          setEditingKey(null);
           setNewKeyName("");
+          setEventMode(false);
+          setEventPolicy(initialEventPolicy);
+          setKeyError("");
         }}
       >
-        <div className="flex flex-col gap-4">
+        <div className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto">
           <Input
             label="Key Name"
             value={newKeyName}
             onChange={(e) => setNewKeyName(e.target.value)}
             placeholder="Production Key"
           />
+          {!editingKey && <Toggle label="Event key" description="Set an expiry, budget and usage limits." checked={eventMode} onChange={setEventMode} />}
+          {editingKey?.policy && <p className="text-sm text-text-muted">Spent: ${Number(editingKey.spentUsd || 0).toFixed(2)}</p>}
+          {eventMode && <EventKeyFields value={eventPolicy} onChange={setEventPolicy} serverLiveEnabled={voiceEnabled} />}
+          {keyError && <p role="alert" className="text-sm text-red-500">{keyError}</p>}
           <div className="flex gap-2">
-            <Button onClick={handleCreateKey} fullWidth disabled={!newKeyName.trim()}>
-              Create
+            <Button onClick={editingKey ? handleEditKey : handleCreateKey} fullWidth disabled={!newKeyName.trim() || creatingKey}>
+              {editingKey ? "Save" : "Create"}
             </Button>
             <Button
               onClick={() => {
                 setShowAddModal(false);
+                setEditingKey(null);
                 setNewKeyName("");
+                setEventMode(false);
+                setEventPolicy(initialEventPolicy);
+                setKeyError("");
               }}
               variant="ghost"
               fullWidth
@@ -783,7 +869,7 @@ export default function APIPageClient({ machineId }) {
       {/* Created Key Modal */}
       <Modal
         isOpen={!!createdKey}
-        title="API Key Created"
+        title={secretTitle}
         onClose={() => setCreatedKey(null)}
       >
         <div className="flex flex-col gap-4">

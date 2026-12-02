@@ -1,6 +1,7 @@
 import { PROVIDER_ID_TO_ALIAS } from "open-sse/config/providerModels.js";
 import { AI_PROVIDERS, ALIAS_TO_ID } from "@/shared/constants/providers.js";
 import { isRetiredSetting } from "@/lib/db/repos/settingsRepo.js";
+import { normalizePolicy } from "../../lib/auth/eventKeyPolicy.js";
 
 const CHAT_PROVIDERS = new Set(["antigravity", "codex", "opencode", "claude"]);
 const RETAINED_PREFIXES = new Set(["ag", "antigravity", "cx", "codex", "oc", "opencode", "cc", "claude"]);
@@ -277,12 +278,17 @@ export function normalizeBasicImport(payload) {
     if (!isPlainObject(k) || typeof k.id !== "string" || !k.id.trim() || typeof k.key !== "string" || !k.key.trim()) {
       throw new Error("Malformed apiKey item: missing or invalid id/key");
     }
+    const policy = k.policy == null ? null : normalizePolicy(k.policy, { allowExpired: true });
+    if (k.key.startsWith("sk-event-") && !policy) throw new Error("Event API key policy is required");
+    if (k.spentUsd !== undefined && (typeof k.spentUsd !== "number" || !Number.isSafeInteger(Math.round(k.spentUsd * 1000000)) || k.spentUsd < 0 || Math.abs(k.spentUsd * 1000000 - Math.round(k.spentUsd * 1000000)) > 1e-7)) {
+      throw new Error("Malformed apiKey spentUsd");
+    }
     if (keyIds.has(k.id) || keyStrings.has(k.key)) {
       throw new Error(`Duplicate apiKey id or key: ${k.id}`);
     }
     keyIds.add(k.id);
     keyStrings.add(k.key);
-    normalizedApiKeys.push(k);
+    normalizedApiKeys.push(policy ? { ...k, policy } : k);
     summary.apiKeys.kept++;
   }
 
