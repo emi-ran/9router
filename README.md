@@ -85,10 +85,11 @@ retained, capable chat models. Missing capability returns explicit HTTP 400;
 conversation history and images are not discarded to make request fit.
 Usage, quota tracking, proxy pools, API keys and password dashboard login remain.
 
-Usage → API keys shows daily recorded requests, tokens and estimated token
-cost, plus the last retained usage record for each current key. Event keys
-also show lifetime fixed charges separately. Earlier usage cannot be linked
-after a key is rotated, and daily fixed-charge totals are not recorded.
+Usage → API keys lists recorded requests, estimated token cost and last use
+for each current key. Open a key to see seven days with activity at a time,
+including request counts and input/output tokens. Event keys show lifetime
+fixed charges in the expanded view. Earlier usage cannot be linked after
+a key is rotated, and daily fixed-charge totals are not recorded.
 Remember-me and CSRF controls remain; dashboard SSO does not.
 Dashboard language is English only. Legacy locale cookies render English without
 rewriting stored data. `POST /api/locale` accepts `en`; other values return HTTP 400.
