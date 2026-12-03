@@ -90,6 +90,12 @@ for each current key. Open a key to see seven days with activity at a time,
 including request counts and input/output tokens. Event keys show lifetime
 fixed charges in the expanded view. Earlier usage cannot be linked after
 a key is rotated, and daily fixed-charge totals are not recorded.
+
+Usage → Details shows individual requests and cached tokens when request
+details are recorded. Enable Observability in the dashboard profile to
+record future requests. When `ENABLE_REQUEST_LOGS` is set on the server, it
+overrides the dashboard toggle for recording request details.
+
 Remember-me and CSRF controls remain; dashboard SSO does not.
 Dashboard language is English only. Legacy locale cookies render English without
 rewriting stored data. `POST /api/locale` accepts `en`; other values return HTTP 400.

@@ -1,12 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import Card from "@/shared/components/Card";
 import Button from "@/shared/components/Button";
 import Drawer from "@/shared/components/Drawer";
 import Pagination from "@/shared/components/Pagination";
 import { cn } from "@/shared/utils/cn";
 import { AI_PROVIDERS, getProviderByAlias } from "@/shared/constants/providers";
+
+const EMPTY_FILTERS = { provider: "", startDate: "", endDate: "" };
 
 function getProviderName(providerId, cache) {
   if (!providerId) return providerId;
@@ -82,59 +85,81 @@ export default function RequestDetailsTab() {
     totalItems: 0,
     totalPages: 0
   });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [detailsError, setDetailsError] = useState(false);
+  const [providersError, setProvidersError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [selectedDetail, setSelectedDetail] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [providers, setProviders] = useState([]);
   const [providerNameCache, setProviderNameCache] = useState(null);
-  const [filters, setFilters] = useState({
-    provider: "",
-    startDate: "",
-    endDate: ""
-  });
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const hasFilters = Object.values(filters).some(Boolean);
+  const reversedDates = filters.startDate && filters.endDate
+    && new Date(filters.startDate) > new Date(filters.endDate);
 
-  const fetchProviders = useCallback(async () => {
+  const fetchProviders = useCallback(async (signal) => {
+    setProvidersError(false);
     try {
-      const res = await fetch("/api/usage/providers");
+      const res = await fetch("/api/usage/providers", { signal });
       if (!res.ok) throw new Error(`Provider request failed (${res.status})`);
       const data = await res.json();
+      if (signal.aborted) return;
       setProviders(data.providers || []);
       setProviderNameCache(Object.fromEntries((data.providers || []).map(({ id, name }) => [id, name])));
     } catch (error) {
+      if (signal.aborted) return;
       console.error("Failed to fetch providers:", error);
+      setProvidersError(true);
     }
   }, []);
 
-  const fetchDetails = useCallback(async () => {
+  const fetchDetails = useCallback(async (signal) => {
+    if (reversedDates) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setDetailsError(false);
     try {
       const params = new URLSearchParams({
         page: pagination.page.toString(),
         pageSize: pagination.pageSize.toString()
       });
       if (filters.provider) params.append("provider", filters.provider);
-      if (filters.startDate) params.append("startDate", filters.startDate);
-      if (filters.endDate) params.append("endDate", filters.endDate);
+      if (filters.startDate) params.append("startDate", new Date(filters.startDate).toISOString());
+      if (filters.endDate) {
+        const endOfMinute = new Date(new Date(filters.endDate).getTime() + 59_999);
+        params.append("endDate", endOfMinute.toISOString());
+      }
 
-      const res = await fetch(`/api/usage/request-details?${params}`);
+      const res = await fetch(`/api/usage/request-details?${params}`, { signal });
+      if (!res.ok) throw new Error(`Request details failed (${res.status})`);
       const data = await res.json();
+      if (signal.aborted) return;
 
       setDetails(data.details || []);
       setPagination(prev => ({ ...prev, ...data.pagination }));
     } catch (error) {
+      if (signal.aborted) return;
       console.error("Failed to fetch request details:", error);
+      setDetailsError(true);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [pagination.page, pagination.pageSize, filters]);
+  }, [pagination.page, pagination.pageSize, filters, reversedDates]);
 
   useEffect(() => {
-    fetchProviders();
-  }, [fetchProviders]);
+    const controller = new AbortController();
+    fetchProviders(controller.signal);
+    return () => controller.abort();
+  }, [fetchProviders, revision]);
 
   useEffect(() => {
-    fetchDetails();
-  }, [fetchDetails]);
+    const controller = new AbortController();
+    fetchDetails(controller.signal);
+    return () => controller.abort();
+  }, [fetchDetails, revision]);
 
   const handleViewDetail = (detail) => {
     setSelectedDetail(detail);
@@ -149,9 +174,13 @@ export default function RequestDetailsTab() {
     setPagination(prev => ({ ...prev, pageSize: newPageSize, page: 1 }));
   };
 
-  const handleClearFilters = () => {
-    setFilters({ provider: "", startDate: "", endDate: "" });
+  const updateFilters = (nextFilters) => {
+    setFilters(nextFilters);
+    setPagination(prev => ({ ...prev, page: 1 }));
   };
+
+  const handleClearFilters = () => updateFilters(EMPTY_FILTERS);
+  const reload = () => setRevision(value => value + 1);
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -162,7 +191,7 @@ export default function RequestDetailsTab() {
             <select
               id="provider-filter"
               value={filters.provider}
-              onChange={(e) => setFilters({ ...filters, provider: e.target.value })}
+              onChange={(e) => updateFilters({ ...filters, provider: e.target.value })}
               className={cn(
                 "h-9 px-3 rounded-lg border border-black/10 dark:border-white/10 bg-surface",
                 "text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20",
@@ -177,6 +206,11 @@ export default function RequestDetailsTab() {
                 </option>
               ))}
             </select>
+            {providersError && (
+              <p className="text-xs text-text-muted" role="status">
+                Could not load providers. <button type="button" onClick={reload} className="text-primary underline">Retry</button>
+              </p>
+            )}
           </div>
           
           <div className="flex min-w-0 flex-col gap-2">
@@ -185,7 +219,7 @@ export default function RequestDetailsTab() {
               id="start-date-filter"
               type="datetime-local"
               value={filters.startDate}
-              onChange={(e) => setFilters({ ...filters, startDate: e.target.value })}
+              onChange={(e) => updateFilters({ ...filters, startDate: e.target.value })}
               className={cn(
                 "h-9 px-3 rounded-lg border border-black/10 dark:border-white/10 bg-surface",
                 "w-full min-w-0 text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20"
@@ -199,7 +233,8 @@ export default function RequestDetailsTab() {
               id="end-date-filter"
               type="datetime-local"
               value={filters.endDate}
-              onChange={(e) => setFilters({ ...filters, endDate: e.target.value })}
+              onChange={(e) => updateFilters({ ...filters, endDate: e.target.value })}
+              aria-invalid={Boolean(reversedDates)}
               className={cn(
                 "h-9 px-3 rounded-lg border border-black/10 dark:border-white/10 bg-surface",
                 "w-full min-w-0 text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20"
@@ -212,7 +247,7 @@ export default function RequestDetailsTab() {
             <Button 
               variant="ghost" 
               onClick={handleClearFilters}
-              disabled={!filters.provider && !filters.startDate && !filters.endDate}
+              disabled={!hasFilters}
               className="w-full"
             >
               Clear Filters
@@ -221,40 +256,51 @@ export default function RequestDetailsTab() {
         </div>
       </Card>
 
-      <Card padding="none">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[880px]">
-            <thead>
-              <tr className="border-b border-black/5 dark:border-white/5">
-                <th className="text-left p-4 text-sm font-semibold text-text-main">Timestamp</th>
-                <th className="text-left p-4 text-sm font-semibold text-text-main">Model</th>
-                <th className="text-left p-4 text-sm font-semibold text-text-main">Provider</th>
-                <th className="text-right p-4 text-sm font-semibold text-text-main">Input Tokens</th>
-                <th className="text-right p-4 text-sm font-semibold text-text-main">Cached</th>
-                <th className="text-right p-4 text-sm font-semibold text-text-main">Cache Creation</th>
-                <th className="text-right p-4 text-sm font-semibold text-text-main">Output Tokens</th>
-                <th className="text-left p-4 text-sm font-semibold text-text-main">Latency</th>
-                <th className="text-center p-4 text-sm font-semibold text-text-main">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan="7" className="p-8 text-center text-text-muted">
-                    <div className="flex items-center justify-center gap-2">
-                      <span className="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
-                      Loading...
-                    </div>
-                  </td>
+      {reversedDates || loading || detailsError || details.length === 0 ? (
+        <Card className="text-center" role={detailsError && !reversedDates ? "alert" : "status"}>
+          {reversedDates ? (
+            <p className="text-sm text-text-muted">End date must be on or after the start date.</p>
+          ) : loading ? (
+            <p className="text-sm text-text-muted">Loading request details…</p>
+          ) : detailsError ? (
+            <>
+              <p className="text-sm font-medium">Could not load request details.</p>
+              <Button size="sm" variant="ghost" onClick={reload} className="mt-2">Try again</Button>
+            </>
+          ) : hasFilters ? (
+            <>
+              <p className="text-sm font-medium">No requests match these filters.</p>
+              <Button size="sm" variant="ghost" onClick={handleClearFilters} className="mt-2">Clear filters</Button>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-medium">No request details recorded.</p>
+              <p className="mt-1 text-sm text-text-muted">
+                To record future requests, check <Link href="/dashboard/profile#observability" className="text-primary underline">Observability settings</Link>.
+              </p>
+              <Button size="sm" variant="ghost" onClick={reload} className="mt-2">Refresh</Button>
+            </>
+          )}
+        </Card>
+      ) : (
+        <Card padding="none">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[880px]">
+              <thead>
+                <tr className="border-b border-black/5 dark:border-white/5">
+                  <th className="text-left p-4 text-sm font-semibold text-text-main">Timestamp</th>
+                  <th className="text-left p-4 text-sm font-semibold text-text-main">Model</th>
+                  <th className="text-left p-4 text-sm font-semibold text-text-main">Provider</th>
+                  <th className="text-right p-4 text-sm font-semibold text-text-main">Input Tokens</th>
+                  <th className="text-right p-4 text-sm font-semibold text-text-main">Cached</th>
+                  <th className="text-right p-4 text-sm font-semibold text-text-main">Cache Creation</th>
+                  <th className="text-right p-4 text-sm font-semibold text-text-main">Output Tokens</th>
+                  <th className="text-left p-4 text-sm font-semibold text-text-main">Latency</th>
+                  <th className="text-center p-4 text-sm font-semibold text-text-main">Action</th>
                 </tr>
-              ) : details.length === 0 ? (
-                <tr>
-                  <td colSpan="7" className="p-8 text-center text-text-muted">
-                    No request details found
-                  </td>
-                </tr>
-              ) : (
-                details.map((detail, index) => (
+              </thead>
+              <tbody>
+                {details.map((detail, index) => (
                   <tr
                     key={`${detail.id}-${index}`}
                     className="border-b border-black/5 dark:border-white/5 last:border-b-0 hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors"
@@ -298,13 +344,11 @@ export default function RequestDetailsTab() {
                       </Button>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-        {!loading && details.length > 0 && (
           <div className="border-t border-black/5 dark:border-white/5">
             <Pagination
               currentPage={pagination.page}
@@ -314,8 +358,8 @@ export default function RequestDetailsTab() {
               onPageSizeChange={handlePageSizeChange}
             />
           </div>
-        )}
-      </Card>
+        </Card>
+      )}
 
       <Drawer
         isOpen={isDrawerOpen}
