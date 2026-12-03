@@ -237,6 +237,9 @@ async function selectProviderCredentials(provider, excludeConnectionIds = null, 
         vercelRelayUrl: resolvedProxy.vercelRelayUrl || "",
       },
       connectionId: connection.id,
+      // Eligible accounts left for this request. Executors use it to tell whether an
+      // in-stream overload can still fail over to another account.
+      availableAccountCount: availableConnections.length,
       // Include current status for optimization check
       testStatus: connection.testStatus,
       lastError: connection.lastError,
