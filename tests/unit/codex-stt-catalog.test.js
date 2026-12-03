@@ -12,18 +12,15 @@ it("exposes only Codex in the restored STT catalog without restoring excluded ki
   }
 });
 
-it("keeps Text to speech available without advertising Codex TTS", () => {
+it("shows Codex as the only Text to speech provider", () => {
   expect(MEDIA_PROVIDER_KINDS.find((kind) => kind.id === "tts")?.endpoint.path).toBe("/v1/audio/speech");
   expect(MEDIA_PROVIDER_KINDS.find((kind) => kind.id === "tts")?.label).toBe("Text to speech");
-  expect(AI_PROVIDERS.codex.serviceKinds).not.toContain("tts");
-  expect(getProvidersByKind("tts")).toEqual([]);
+  expect(getProvidersByKind("tts").map((provider) => provider.id)).toEqual(["codex"]);
   const listPage = readFileSync(new URL("../../src/app/(dashboard)/dashboard/media-providers/[kind]/page.js", import.meta.url), "utf8");
   expect(listPage).toContain("const providers = getProvidersByKind(kind)");
   expect(listPage).toContain("connections={connections}");
   const detailPage = readFileSync(new URL("../../src/app/(dashboard)/dashboard/media-providers/[kind]/[id]/page.js", import.meta.url), "utf8");
-  expect(detailPage).not.toContain("CodexReadAloudNotice");
-  expect(detailPage).not.toContain("TtsExampleCard");
-  expect(detailPage).not.toContain('"cx/speak"');
+  expect(detailPage).toContain("<code>cx/speak</code>");
 });
 
 it("makes TTS reachable in Media Providers navigation", () => {

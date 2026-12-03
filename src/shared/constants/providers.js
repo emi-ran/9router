@@ -30,7 +30,7 @@ function buildProviderEntry(r) {
     ...(r.hidden ? { hidden: true } : {}),
     ...mediaFields,
     // Codex transcription reuses the existing chat OAuth account pool.
-    ...(r.id === "codex" ? { serviceKinds: [...new Set([...(mediaFields.serviceKinds || ["llm"]), "stt", "live"])] } : {}),
+    ...(r.id === "codex" ? { serviceKinds: [...new Set([...(mediaFields.serviceKinds || ["llm"]), "stt", "tts", "live"])] } : {}),
     ...(r.priority !== undefined ? { priority: r.priority } : {}),
     ...(r.hasFree ? { hasFree: true } : {}),
     ...(r.thinkingConfig ? { thinkingConfig: r.thinkingConfig } : {}),

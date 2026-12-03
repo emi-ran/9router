@@ -1,5 +1,8 @@
 # Codex TTS removal — 2026-10-23
 
+This note records the earlier pronunciation endpoint experiment. The newer
+[Codex Read Aloud integration](../src/mine/README.md#codex-read-aloud) uses a different endpoint.
+
 Removed experimental Codex Read Aloud provider, `cx/speak`/`codex/speak`
 discovery, example UI and `/api/v1/audio/speech` handler at user request.
 Direct upstream requests returned HTTP 403 HTML with Cloudflare challenge markers;

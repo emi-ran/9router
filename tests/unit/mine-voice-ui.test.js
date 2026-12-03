@@ -157,7 +157,7 @@ describe("catalog and navigation", () => {
   });
 
   it("rejects Live for other providers and for other kinds", () => {
-    for (const params of [{ kind: "live", id: "openai" }, { kind: "live", id: "antigravity" }, { kind: "tts", id: "codex" }]) {
+    for (const params of [{ kind: "live", id: "openai" }, { kind: "live", id: "antigravity" }, { kind: "embedding", id: "codex" }]) {
       const page = fixture(`${detail}page.js`, "MediaProviderDetailPage", {
         useParams: () => params, notFound: () => { throw Error("404"); }, KIND_EXAMPLE_CONFIG: {},
       });

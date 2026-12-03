@@ -53,7 +53,7 @@ it("renders Codex STT detail with OAuth accounts, example and chat navigation", 
 });
 
 it("rejects non-Codex STT details and excluded media kinds", () => {
-  for (const params of [{ kind: "stt", id: "antigravity" }, { kind: "stt", id: "openai" }, { kind: "tts", id: "codex" }, { kind: "embedding", id: "codex" }, { kind: "video", id: "codex" }]) {
+  for (const params of [{ kind: "stt", id: "antigravity" }, { kind: "stt", id: "openai" }, { kind: "tts", id: "antigravity" }, { kind: "embedding", id: "codex" }, { kind: "video", id: "codex" }]) {
     const page = fixture(`${detail}page.js`, "MediaProviderDetailPage", {
       useParams: () => params, notFound: () => { throw Error("404"); },
     });

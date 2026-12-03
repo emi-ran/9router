@@ -3,6 +3,7 @@ import { AI_PROVIDERS, FREE_PROVIDERS, ALIAS_TO_ID, getProviderAlias } from "@/s
 import { getProviderConnections, getCombos, getCustomModels, getModelAliases } from "@/lib/localDb";
 import { getDisabledModels } from "@/lib/disabledModelsDb";
 import { codexTranscriptionModels } from "@/mine/stt/catalog.js";
+import { codexSpeechModels } from "@/mine/tts/catalog.js";
 import { getCapabilitiesForModel, aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { eventModelAllowed, getApiKeyPolicy } from "@/lib/auth/eventApiKey.js";
@@ -127,7 +128,11 @@ export async function buildModelsList(kindFilter, { activeOnly = false } = {}) {
     entries.set(entry.id, entry);
     if (!combo.kind || combo.kind === "llm") Object.assign(entry, limitsFor(combo));
   }
-  return activeOnly ? [...entries.values()] : [...entries.values(), ...codexTranscriptionModels(connections, disabled, kindFilter)];
+  return activeOnly ? [...entries.values()] : [
+    ...entries.values(),
+    ...codexTranscriptionModels(connections, disabled, kindFilter),
+    ...codexSpeechModels(connections, disabled, kindFilter),
+  ];
 }
 
 export async function OPTIONS() {

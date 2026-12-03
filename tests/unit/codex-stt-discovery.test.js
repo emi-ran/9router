@@ -17,12 +17,16 @@ it("supports OpenAI discovery with kind=stt", async () => {
   const response = await GET(new Request("http://localhost/v1/models?kind=stt"));
   expect((await response.json()).data).toEqual([{ id: "cx/transcribe", object: "model", owned_by: "cx", kind: "stt" }]);
 });
-it("does not advertise removed Codex speech synthesis", async () => {
-  expect(await buildModelsList(["tts"])).toEqual([]);
+it("advertises Codex Read Aloud only in TTS discovery", async () => {
+  const model = { id: "cx/speak", object: "model", owned_by: "cx", kind: "tts" };
+  expect(await buildModelsList(["tts"])).toEqual([model]);
+  expect((await buildModelsList(["llm"])).some(({ id }) => id === model.id)).toBe(false);
   const response = await GET(new Request("http://localhost/v1/models?kind=tts"));
-  expect((await response.json()).data).toEqual([]);
+  expect((await response.json()).data).toEqual([model]);
   for (const id of ["cx/speak", "codex/speak"]) {
-    expect((await info(new Request(`http://localhost/v1/models/info?id=${encodeURIComponent(id)}&kind=tts`))).status).toBe(404);
+    const response = await info(new Request(`http://localhost/v1/models/info?id=${encodeURIComponent(id)}&kind=tts`));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id, kind: "tts", endpoint: "/v1/audio/speech" });
   }
 });
 it("honors per-account enabled-model scope during STT discovery", async () => {

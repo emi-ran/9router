@@ -91,3 +91,32 @@ End of call: the app server calls `DELETE /v1/live/{id}`. Otherwise the slot sta
 - An account with a model allow-list that does not include `voice` is not selected.
 
 Implementation: `src/mine/voice/`, `src/app/api/v1/live/`.
+
+## Codex Read Aloud
+
+`POST /v1/audio/speech` accepts `model: "cx/speak"` (or `codex/speak`) and
+`input` (1–4096 characters after whitespace normalization). It forwards the text
+to the experimental ChatGPT Read Aloud endpoint through an active Codex OAuth
+connection and returns audio with the upstream content type. Voice and format
+selection are unavailable. A regular 9Router key is required. Event keys have
+no speech permission. A provider HTTP error is reported with its status in the
+JSON message, without forwarding the upstream response body.
+
+In **Media Providers > Text to speech > OpenAI Codex**, the Example card accepts
+a regular 9Router key and text, shows a copyable curl request and plays the
+returned audio. The curl example always uses a placeholder for the key.
+
+In an isolated dev instance at port `20127`, connect a Codex account, create a
+regular 9Router API key, and set `ROUTER_KEY` in your PowerShell session. Then run:
+
+```powershell
+$body = @{ model = 'cx/speak'; input = 'Merhaba, seslendirme denemesi.' } | ConvertTo-Json -Compress
+$result = Invoke-WebRequest -Method Post -Uri 'http://localhost:20127/v1/audio/speech' `
+  -Headers @{ Authorization = "Bearer $env:ROUTER_KEY" } -ContentType 'application/json' `
+  -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -OutFile 'speech.audio' -PassThru
+$result.Headers['Content-Type']
+```
+
+Use the returned content type to choose the file extension. The upstream route
+is `/backend-api/read-aloud/synthesize`. The previous OAuth experiment used the
+pronunciation route documented in [its removal note](../../docs/CODEX-TTS-REMOVAL.md).

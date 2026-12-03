@@ -98,6 +98,7 @@ rewriting stored data. `POST /api/locale` accepts `en`; other values return HTTP
 - `POST /v1/chat/completions`, `/v1/responses`, `/v1/messages`
 - `GET /v1/models` (retained chat models)
 - `POST /v1/images/generations`, `/v1/images/understanding`
+- `POST /v1/audio/speech` ([experimental Codex Read Aloud](src/mine/README.md#codex-read-aloud))
 - `POST /v1/search`, `/v1/web/fetch`
 
 Image/Search provider credentials stay modality-specific. Media registry entries
@@ -106,7 +107,7 @@ must not become generic chat fallback providers.
 ## Removed scope
 
 Token Saver (RTK, Headroom, Caveman, Ponytail, PXPIPE), CLI configuration tools,
-Cowork preset MCP bridges, embedding, TTS, STT, video, SystemOne, dashboard SSO,
+Cowork preset MCP bridges, embedding, legacy TTS and STT providers, video, SystemOne, dashboard SSO,
 9Remote, 9English, Tailscale integration and MITM runtime are removed.
 Cloudflare Tunnel and local/LAN endpoints remain. No machine VPN services, DNS,
 certificates or stored legacy settings are modified by this removal.

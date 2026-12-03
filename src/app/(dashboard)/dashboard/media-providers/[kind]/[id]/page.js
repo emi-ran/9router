@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Card, Badge, NoAuthProxyCard, ProviderInfoCard } from "@/shared/components";
 import CodexTranscriptionNotice from "@/mine/stt/CodexTranscriptionNotice.jsx";
 import { SttExampleCard } from "./components/SttExampleCard";
+import { TtsExampleCard } from "./components/TtsExampleCard";
 import { LiveExampleCard } from "./components/LiveExampleCard";
 import { VoiceCallsCard } from "./components/VoiceCallsCard";
 import ProviderIcon from "@/shared/components/ProviderIcon";
@@ -120,6 +121,17 @@ export default function MediaProviderDetailPage() {
         </>
       )}
 
+      {kind === "tts" && id === "codex" && (
+        <Card>
+          <h2 className="text-lg font-semibold mb-2">Codex Read Aloud</h2>
+          <p className="text-sm text-text-muted">
+            Send <code>cx/speak</code> and your text to <code>POST /v1/audio/speech</code> with a regular 9Router API key.
+            This experimental integration uses your existing Codex OAuth account.{" "}
+            <Link href="/dashboard/providers/codex" className="text-primary hover:underline">Manage Codex accounts</Link>
+          </p>
+        </Card>
+      )}
+
       {kind === "live" && id === "codex" && (
         <>
           <div className="flex items-start gap-3 px-4 py-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400">
@@ -141,7 +153,7 @@ export default function MediaProviderDetailPage() {
       {!isCustom && provider.noAuth ? (
         <NoAuthProxyCard providerId={id} />
       ) : (
-        <ConnectionsCard providerId={id} isOAuth={(kind === "stt" || kind === "live") && id === "codex"} />
+        <ConnectionsCard providerId={id} isOAuth={["stt", "tts", "live"].includes(kind) && id === "codex"} />
       )}
 
       {/* Models - hidden for tts/webSearch/webFetch (provider IS the model); custom uses prefix as alias */}
@@ -183,8 +195,8 @@ export default function MediaProviderDetailPage() {
       {kind === "embedding" && (
         null
       )}
-      {kind === "tts" && null}
       {kind === "stt" && id === "codex" && <SttExampleCard providerId={id} />}
+      {kind === "tts" && id === "codex" && <TtsExampleCard />}
       {kind === "live" && id === "codex" && <LiveExampleCard />}
       {!isCustom && KIND_EXAMPLE_CONFIG[kind] && <GenericExampleCard providerId={id} kind={kind} />}
 
