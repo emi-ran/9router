@@ -10,5 +10,9 @@ export async function register() {
 
     const { startModelCatalogSync } = await import("@/lib/modelCatalog/sync.js");
     startModelCatalogSync();
+
+    // Start background services (auto-ping, tunnel, token refresh) at boot instead
+    // of waiting for the first dashboard page render to import the root layout.
+    await import("@/shared/services/bootstrap");
   }
 }
