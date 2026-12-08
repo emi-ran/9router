@@ -47,6 +47,7 @@ export default function ProviderDetailPage() {
   const [providerNode, setProviderNode] = useState(null);
   const [proxyPools, setProxyPools] = useState([]);
   const [showOAuthModal, setShowOAuthModal] = useState(false);
+  const [reconnectConnectionId, setReconnectConnectionId] = useState(null);
 
   const [showAddApiKeyModal, setShowAddApiKeyModal] = useState(false);
   const [addConnectionError, setAddConnectionError] = useState("");
@@ -692,7 +693,18 @@ export default function ProviderDetailPage() {
 
   const handleOAuthSuccess = () => {
     fetchConnections();
+    closeOAuthModal();
+  };
+
+  const closeOAuthModal = () => {
     setShowOAuthModal(false);
+    setReconnectConnectionId(null);
+  };
+
+  const handleReconnect = (connection) => {
+    setShowEditModal(false);
+    setReconnectConnectionId(connection.id);
+    setShowOAuthModal(true);
   };
 
   const handleSaveApiKey = async (formData) => {
@@ -1535,8 +1547,9 @@ export default function ProviderDetailPage() {
           isOpen={showOAuthModal}
           provider={providerId}
           providerInfo={providerInfo}
+          reconnectConnectionId={reconnectConnectionId}
           onSuccess={handleOAuthSuccess}
-          onClose={() => setShowOAuthModal(false)}
+          onClose={closeOAuthModal}
         />
       )}
 
@@ -1567,6 +1580,8 @@ export default function ProviderDetailPage() {
         connection={selectedConnection}
         proxyPools={proxyPools}
         onSave={handleUpdateConnection}
+        // Codex saves the connection inside its own proxy flow, so it cannot reconnect in place.
+        onReconnect={["claude", "antigravity"].includes(providerId) ? handleReconnect : undefined}
         onClose={() => setShowEditModal(false)}
       />
       {false}

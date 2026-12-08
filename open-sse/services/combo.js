@@ -2,6 +2,8 @@
  * Shared combo (model combo) handling with fallback support
  */
 
+import { classifyClaudeError } from "../utils/claudeCloaking.js";
+import { parseModel } from "./model.js";
 import { checkFallbackError, formatRetryAfter } from "./accountFallback.js";
 import { unavailableResponse } from "../utils/error.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
@@ -444,7 +446,11 @@ export async function handleComboChat({ body, models, handleSingleModel, log, co
       }
 
       // Check if should fallback to next model
-      const { shouldFallback, cooldownMs, requestScoped } = checkFallbackError(result.status, errorText);
+      const { provider } = parseModel(modelStr);
+      const claudeError = provider === "claude" ? classifyClaudeError(result.status, errorText, result.headers) : null;
+      const { shouldFallback, cooldownMs, requestScoped } = claudeError
+        ? { shouldFallback: !claudeError.requestScoped, cooldownMs: claudeError.cooldownMs || 0, requestScoped: claudeError.requestScoped === true }
+        : checkFallbackError(result.status, errorText);
 
       if (requestScoped) {
         if (!requestScopedResult) requestScopedResult = result;

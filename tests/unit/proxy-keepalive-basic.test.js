@@ -24,14 +24,14 @@ describe("direct keep-alive pooling", () => {
     const { proxyAwareFetch } = await import("../../open-sse/utils/proxyFetch.js");
     await Promise.all([proxyAwareFetch("https://example.com"), proxyAwareFetch("https://example.com")]);
     expect(agents).toHaveLength(1);
-    expect(agents[0].opts).toEqual({ keepAliveTimeout: 1234, keepAliveMaxTimeout: 1234 });
+    expect(agents[0].opts).toEqual({ keepAliveTimeout: 1234, keepAliveMaxTimeout: 1234, connect: { ecdhCurve: "X25519:P-256:P-384" } });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0][1].dispatcher).toBe(agents[0]);
     expect(fetchMock.mock.calls[1][1].dispatcher).toBe(agents[0]);
     await proxyAwareFetch("https://example.com", {}, { enabled: true, url: "http://localhost:8080" });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[2][1].dispatcher).toBeInstanceOf(ProxyAgent);
-    expect(fetchMock.mock.calls[2][1].dispatcher.opts).toEqual({ uri: "http://localhost:8080" });
+    expect(fetchMock.mock.calls[2][1].dispatcher.opts).toEqual({ uri: "http://localhost:8080", requestTls: { ecdhCurve: "X25519:P-256:P-384" } });
   });
 
   it("preserves a caller dispatcher for direct and proxy-fallback requests, but not proxied requests", async () => {

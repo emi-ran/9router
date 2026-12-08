@@ -1,6 +1,7 @@
 import { getAntigravityUsage } from "./usage/google.js";
 import { getClaudeUsage } from "./usage/claude.js";
 import { getCodexUsage } from "./usage/codex.js";
+export { getCodexUsage };
 export { consumeCodexRateLimitResetCredit, getCodexRateLimitResetCredits } from "./usage/codex.js";
 
 export async function getUsageForProvider(connection, proxyOptions = null, options = {}) {

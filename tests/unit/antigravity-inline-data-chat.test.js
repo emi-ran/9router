@@ -17,7 +17,7 @@ const { handleChatCore } = await import("../../open-sse/handlers/chatCore.js");
 describe("Antigravity inline data validation in chat", () => {
   it.each([
     ["codex", "gpt-6.1-sol", "input", "input_text"],
-    ["claude-code", "claude-opus-5-5", "messages", "text"],
+    ["claude", "claude-opus-5-5", "messages", "text"],
   ])("sends the decoded attachment to the %s executor", async (provider, model, field, type) => {
     executeMock.mockReset();
     executeMock.mockResolvedValue({

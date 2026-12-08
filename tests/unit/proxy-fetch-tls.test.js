@@ -52,7 +52,7 @@ describe("TLS failures never retry insecurely or switch transport", () => {
     fetchMock.mockRejectedValue(error);
     await expect(proxyAwareFetch("https://upstream.example/path", {}, { enabled: true, url: "http://127.0.0.1:43180", strictProxy })).rejects.toBe(error);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(ProxyAgent).toHaveBeenCalledExactlyOnceWith({ uri: "http://127.0.0.1:43180" });
+    expect(ProxyAgent).toHaveBeenCalledExactlyOnceWith({ uri: "http://127.0.0.1:43180", requestTls: { ecdhCurve: "X25519:P-256:P-384" } });
   });
 
   it("rejects env proxy certificate failure without direct fallback", async () => {

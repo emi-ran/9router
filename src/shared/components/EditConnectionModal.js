@@ -9,7 +9,7 @@ import Badge from "@/shared/components/Badge";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 import Select from "@/shared/components/Select";
 
-export default function EditConnectionModal({ isOpen, connection, proxyPools, onSave, onClose }) {
+export default function EditConnectionModal({ isOpen, connection, proxyPools, onSave, onClose, onReconnect }) {
   const [formData, setFormData] = useState({
     name: "",
     priority: 1,
@@ -292,6 +292,11 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
               <Button onClick={handleTest} variant="secondary" size="sm" disabled={testing}>
                 {testing ? "Testing..." : "Test Connection"}
               </Button>
+              {isOAuth && onReconnect && (
+                <Button onClick={() => onReconnect(connection)} variant="secondary" size="sm" icon="sync" disabled={saving}>
+                  Reconnect
+                </Button>
+              )}
               {testResult && (
                 <Badge variant={testResult === "success" ? "success" : "error"}>
                   {testResult === "success" ? "Valid" : "Failed"}
@@ -327,5 +332,6 @@ EditConnectionModal.propTypes = {
   })),
   onSave: PropTypes.func.isRequired,
   onClose: PropTypes.func.isRequired,
+  onReconnect: PropTypes.func,
 };
 

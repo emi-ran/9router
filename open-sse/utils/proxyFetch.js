@@ -244,7 +244,7 @@ async function getDispatcher(proxyUrl) {
       proxyDispatchers.delete(proxyDispatchers.keys().next().value);
     }
     const { ProxyAgent } = await import("undici");
-    const dispatcher = new ProxyAgent({ uri: normalized });
+    const dispatcher = new ProxyAgent({ uri: normalized, requestTls: { ecdhCurve: process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519:P-256:P-384" } });
     proxyDispatchers.set(key, dispatcher);
   }
 
@@ -264,7 +264,7 @@ async function getDirectDispatcher() {
   directDispatcherPending = (async () => {
     const { Agent } = await import("undici");
     const previous = directDispatcher;
-    directDispatcher = new Agent(timeouts);
+    directDispatcher = new Agent({ ...timeouts, connect: { ecdhCurve: process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519:P-256:P-384" } });
     directTimeout = timeouts.keepAliveTimeout;
     // Drain any in-flight requests on an old pool after a configuration change.
     if (previous) void previous.close().catch(() => {});

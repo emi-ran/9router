@@ -1,5 +1,11 @@
 # Unreleased
 
+## Selected v0.5.128 backports
+- OAuth exchange can reconnect an existing account while preserving its settings.
+- Align Claude OAuth fingerprint, request shaping, native tool names and error handling; export Codex usage for quota recovery.
+- Update Claude pricing and catalog limits, preserve Gemini tool schema property names, and offer classical TLS curve fallbacks.
+- Update Antigravity identity and prompt handling, restore persisted tool signatures, and bound repeated 429 requests.
+
 ## Features
 - **Voice calls** (unofficial): `POST /v1/live` and `DELETE /v1/live/{id}` open and close a Codex realtime voice call on a Codex OAuth account; audio flows between the client and OpenAI over WebRTC. Off by default (toggle on the Endpoint page), always requires an API key, at most 2 concurrent calls of 300 s each. Dashboard: Media Providers > Live (Codex) with usage docs and a try-it call. Free plan accounts are skipped, and an upstream rejection reports its HTTP status. Contract and client flow: `src/mine/README.md`.
 

@@ -7,9 +7,26 @@ const claudeAttempts = globalThis.__claudeOAuthAttempts ||= new Map();
 const CLAUDE_COOKIE = "claude_oauth_attempt";
 const ATTEMPT_TTL = 10 * 60 * 1000;
 import { generateAuthData, exchangeTokens } from "@/lib/oauth/providers";
-import { createProviderConnection } from "@/models";
+import { createProviderConnection, getProviderConnectionById, updateProviderConnection } from "@/models";
 
 import { startCodexProxy, stopCodexProxy, registerCodexSession, getCodexSessionStatus, clearCodexSession } from "@/lib/oauth/utils/server";
+
+async function saveOAuthConnection(provider, data, reconnectConnectionId) {
+  if (!reconnectConnectionId) return createProviderConnection(data);
+  const existing = await getProviderConnectionById(String(reconnectConnectionId));
+  if (!existing || existing.provider !== provider) {
+    const error = new Error("Connection to reconnect not found for this provider");
+    error.code = "RECONNECT_NOT_FOUND";
+    throw error;
+  }
+  const { name, priority, isActive, providerSpecificData, expiresAt, ...tokenFields } = data;
+  const fresh = Object.fromEntries(Object.entries(tokenFields).filter(([, value]) => value != null));
+  return updateProviderConnection(existing.id, {
+    ...fresh,
+    expiresAt,
+    ...(providerSpecificData ? { providerSpecificData: { ...(existing.providerSpecificData || {}), ...providerSpecificData } } : {}),
+  });
+}
 
 /**
  * Dynamic OAuth API Route
@@ -114,7 +131,7 @@ export async function POST(request, { params }) {
     }
 
     if (action === "exchange") {
-      const { code, redirectUri, codeVerifier, state, meta, systemId } = body;
+      const { code, redirectUri, codeVerifier, state, meta, systemId, reconnectConnectionId } = body;
 
       // Xiaomi MiMo: no token exchange needed — the callback already decrypted the sk.
       // Just read the session result and create the connection.
@@ -146,14 +163,14 @@ export async function POST(request, { params }) {
         if (planType) providerSpecificData.chatgptPlanType = planType;
         if (subscriptionActiveUntil) providerSpecificData.chatgptSubscriptionActiveUntil = subscriptionActiveUntil;
 
-        const connection = await createProviderConnection({
+        const connection = await saveOAuthConnection(provider, {
           provider,
           authType: "access_token",
           accessToken: code,
           email: email || null,
           providerSpecificData,
           testStatus: "active",
-        });
+        }, reconnectConnectionId);
 
         return NextResponse.json({
           success: true,
@@ -191,7 +208,7 @@ export async function POST(request, { params }) {
       });
 
       // Save to database
-      const connection = await createProviderConnection({
+      const connection = await saveOAuthConnection(provider, {
         provider,
         authType: "oauth",
         ...tokenData,
@@ -199,7 +216,7 @@ export async function POST(request, { params }) {
           ? new Date(Date.now() + tokenData.expiresIn * 1000).toISOString()
           : null,
         testStatus: "active",
-      });
+      }, reconnectConnectionId);
 
       return NextResponse.json({
         success: true,
@@ -215,6 +232,6 @@ export async function POST(request, { params }) {
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   } catch (error) {
     console.log("OAuth POST error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: error.message }, { status: error.code === "RECONNECT_NOT_FOUND" ? 404 : 500 });
   }
 }
