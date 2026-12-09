@@ -1,6 +1,6 @@
 {
   "name": "9router-app",
-  "version": "0.5.128",
+  "version": "0.5.131",
   "description": "9Router web dashboard",
   "private": true,
   "engines": {
@@ -46,7 +46,7 @@
     "undici": "^7.30.1",
     "uuid": "^13.0.0",
     "zustand": "^5.0.10",
-    "wreq-js": "3.2.0"
+    "wreq-js": "3.3.0"
   },
   "optionalDependencies": {
     "better-sqlite3": "^12.6.2"

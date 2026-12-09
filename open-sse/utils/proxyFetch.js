@@ -1,5 +1,13 @@
 import { Readable } from "stream";
-import { MEMORY_CONFIG, resolveKeepAliveTimeouts } from "../config/runtimeConfig.js";
+import {
+  MEMORY_CONFIG,
+  FRESH_RETRY_KEEPALIVE_TIMEOUT_MS,
+  STALE_SOCKET_ERROR_CODES,
+  NON_STALE_SOCKET_ERROR_CODES,
+  STALE_SOCKET_ERROR_SUBSTRINGS,
+  resolveKeepAliveTimeouts,
+  isFreshSocketReplayEnabled,
+} from "../config/runtimeConfig.js";
 import { dbg } from "./debugLog.js";
 
 const originalFetch = globalThis.fetch;
@@ -7,6 +15,8 @@ const proxyDispatchers = new Map();
 let directDispatcher;
 let directTimeout;
 let directDispatcherPending;
+let freshRetryDispatcher;
+let freshRetryDispatcherPending;
 
 // ─── TLS fingerprinting via got-scraping (browser-like JA3) ───────────────
 // Disabled: not in use. Kept commented for future re-enable.
@@ -115,6 +125,19 @@ const TLS_CERT_ERRORS = new Set([
 function isTlsCertError(err) {
   const code = err?.cause?.code || err?.code;
   return TLS_CERT_ERRORS.has(code);
+}
+
+export function isStaleSocketError(error) {
+  if (!error || error.name === "AbortError" || isTlsCertError(error)) return false;
+  const code = error?.cause?.code || error?.code || "";
+  if (NON_STALE_SOCKET_ERROR_CODES.has(code)) return false;
+  if (STALE_SOCKET_ERROR_CODES.has(code)) return true;
+  const msg = `${error?.message || ""} ${error?.cause?.message || ""}`.toLowerCase();
+  return STALE_SOCKET_ERROR_SUBSTRINGS.some((sub) => msg.includes(sub));
+}
+
+function isBodyReplaySafe(body) {
+  return !(body && typeof body.getReader === "function" && body.locked);
 }
 const MITM_BYPASS_HOSTS = [
   "cloudcode-pa.googleapis.com",
@@ -233,18 +256,29 @@ function resolveConnectionProxyUrl(targetUrl, proxyOptions) {
 /**
  * Create proxy dispatcher lazily (undici-compatible)
  */
-async function getDispatcher(proxyUrl) {
+async function getDispatcher(proxyUrl, forceFreshSocket = false) {
   const normalized = normalizeProxyUrl(proxyUrl);
   if (!normalized) return null;
 
-  const key = normalized;
+  // Same keep-alive cap as the direct agent: an idle CONNECT tunnel that the proxy or its
+  // upstream dropped without a TCP RST must not be reused. forceFreshSocket gets its own
+  // no-keep-alive dispatcher so a retry never lands on the poisoned pooled tunnel.
+  const { keepAliveTimeout, keepAliveMaxTimeout } = forceFreshSocket
+    ? { keepAliveTimeout: FRESH_RETRY_KEEPALIVE_TIMEOUT_MS, keepAliveMaxTimeout: FRESH_RETRY_KEEPALIVE_TIMEOUT_MS }
+    : resolveKeepAliveTimeouts();
+  const key = `${normalized}::${keepAliveTimeout}::${keepAliveMaxTimeout}`;
   if (!proxyDispatchers.has(key)) {
     // Evict oldest entry if max size reached
     if (proxyDispatchers.size >= MEMORY_CONFIG.proxyDispatchersMaxSize) {
       proxyDispatchers.delete(proxyDispatchers.keys().next().value);
     }
     const { ProxyAgent } = await import("undici");
-    const dispatcher = new ProxyAgent({ uri: normalized, requestTls: { ecdhCurve: process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519:P-256:P-384" } });
+    const dispatcher = new ProxyAgent({
+      uri: normalized,
+      requestTls: { ecdhCurve: process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519:P-256:P-384" },
+      keepAliveTimeout,
+      keepAliveMaxTimeout,
+    });
     proxyDispatchers.set(key, dispatcher);
   }
 
@@ -273,11 +307,49 @@ async function getDirectDispatcher() {
   return directDispatcher;
 }
 
-async function fetchWithDispatcher(url, options, proxyUrl) {
+async function getFreshRetryDispatcher() {
+  if (freshRetryDispatcher) return freshRetryDispatcher;
+  if (freshRetryDispatcherPending) {
+    await freshRetryDispatcherPending;
+    return getFreshRetryDispatcher();
+  }
+  freshRetryDispatcherPending = (async () => {
+    const { Agent } = await import("undici");
+    freshRetryDispatcher = new Agent({
+      keepAliveTimeout: FRESH_RETRY_KEEPALIVE_TIMEOUT_MS,
+      keepAliveMaxTimeout: FRESH_RETRY_KEEPALIVE_TIMEOUT_MS,
+      connect: { ecdhCurve: process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519:P-256:P-384" },
+    });
+  })();
+  try { await freshRetryDispatcherPending; } finally { freshRetryDispatcherPending = null; }
+  return freshRetryDispatcher;
+}
+
+async function fetchWithDispatcher(url, options, proxyUrl, forceFreshSocket = false) {
   // Keep Node's fetch/decoder; npm undici supplies only the proxy transport.
   // Certificate failures propagate: never downgrade TLS or replay credentials.
-  const dispatcher = proxyUrl ? await getDispatcher(proxyUrl) : (options.dispatcher ?? await getDirectDispatcher());
-  return originalFetch(url, { ...options, dispatcher });
+  const dispatcher = proxyUrl
+    ? await getDispatcher(proxyUrl, forceFreshSocket)
+    : (options.dispatcher ?? (forceFreshSocket ? await getFreshRetryDispatcher() : await getDirectDispatcher()));
+  try {
+    return await originalFetch(url, { ...options, dispatcher });
+  } catch (err) {
+    // Stale keep-alive recovery: a pooled socket (direct, or a CONNECT tunnel through the
+    // proxy) died before returning headers. Replay once on the fresh-socket dispatcher
+    // instead of waiting out the connect timeout.
+    if (
+      !forceFreshSocket
+      && !options.directFetch
+      && !options.signal?.aborted
+      && isBodyReplaySafe(options.body)
+      && isFreshSocketReplayEnabled()
+      && isStaleSocketError(err)
+    ) {
+      dbg("FETCH", `stale keep-alive socket (${err.cause?.code || err.code || err.message}), retrying on fresh socket: ${url}`);
+      return await fetchWithDispatcher(url, options, proxyUrl, true);
+    }
+    throw err;
+  }
 }
 
 /**

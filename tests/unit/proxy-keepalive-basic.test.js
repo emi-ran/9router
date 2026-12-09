@@ -31,7 +31,12 @@ describe("direct keep-alive pooling", () => {
     await proxyAwareFetch("https://example.com", {}, { enabled: true, url: "http://localhost:8080" });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[2][1].dispatcher).toBeInstanceOf(ProxyAgent);
-    expect(fetchMock.mock.calls[2][1].dispatcher.opts).toEqual({ uri: "http://localhost:8080", requestTls: { ecdhCurve: "X25519:P-256:P-384" } });
+    expect(fetchMock.mock.calls[2][1].dispatcher.opts).toEqual({
+      uri: "http://localhost:8080",
+      requestTls: { ecdhCurve: "X25519:P-256:P-384" },
+      keepAliveTimeout: 1234,
+      keepAliveMaxTimeout: 1234,
+    });
   });
 
   it("preserves a caller dispatcher for direct and proxy-fallback requests, but not proxied requests", async () => {
@@ -68,18 +73,35 @@ describe("direct keep-alive pooling", () => {
     }
   });
 
-  it("does not replay a failed direct POST", async () => {
+  it("replays a stale socket once on a fresh-socket dispatcher and respects FETCH_FRESH_RETRY=off", async () => {
     delete process.env.HTTP_PROXY; delete process.env.HTTPS_PROXY;
     delete process.env.http_proxy; delete process.env.https_proxy;
     delete process.env.ALL_PROXY; delete process.env.all_proxy;
-    class Agent { close() { return Promise.resolve(); } }
-    vi.doMock("undici", () => ({ Agent }));
+    const agents = [];
+    class Agent { constructor(opts) { this.opts = opts; agents.push(this); } close() { return Promise.resolve(); } }
+    const proxies = [];
+    class ProxyAgent { constructor(opts) { this.opts = opts; proxies.push(this); } }
+    vi.doMock("undici", () => ({ Agent, ProxyAgent }));
     const failure = Object.assign(new Error("fetch failed"), { cause: { code: "UND_ERR_SOCKET" } });
-    const fetchMock = vi.fn().mockRejectedValue(failure);
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ status: 200 });
     globalThis.fetch = fetchMock;
     const { proxyAwareFetch } = await import("../../open-sse/utils/proxyFetch.js");
-    await expect(proxyAwareFetch("https://example.com", { method: "POST", body: "{}" })).rejects.toBe(failure);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "POST", body: "{}", dispatcher: expect.any(Agent) });
+    const res = await proxyAwareFetch("https://example.com", { method: "POST", body: "{}" }, { enabled: true, url: "http://localhost:8080" });
+    expect(res).toEqual({ status: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(proxies).toHaveLength(2);
+    expect(proxies[1].opts.keepAliveTimeout).toBe(1);
+    expect(proxies[1].opts.keepAliveMaxTimeout).toBe(1);
+
+    process.env.FETCH_FRESH_RETRY = "off";
+    const fetchOff = vi.fn().mockRejectedValue(failure);
+    vi.resetModules();
+    vi.doMock("undici", () => ({ Agent, ProxyAgent }));
+    globalThis.fetch = fetchOff;
+    const { proxyAwareFetch: fetchWithOff } = await import("../../open-sse/utils/proxyFetch.js");
+    await expect(fetchWithOff("https://example.com", { method: "POST", body: "{}" })).rejects.toBe(failure);
+    expect(fetchOff).toHaveBeenCalledTimes(1);
   });
 });

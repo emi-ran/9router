@@ -1,5 +1,11 @@
 # Unreleased
 
+## Selected v0.5.131 backports
+- **Claude**: keep signed thinking across turns and CAIS/CAQS signature format changes (`claudeThinkingStore`), and ride the Claude Code TLS wire to first-party Anthropic via `wreq-js` 3.3.0 with native fallback.
+- **Fallback**: back off on provider quota wording (`rate_limit_exceeded`, `tokens per minute`, `requests per minute`, `exceeded your current quota`).
+- **Codex**: strip unsupported `uniqueItems` tool schema keywords and return image generation token usage in JSON, stream done events, and binary response headers.
+- **Proxy**: cap keep-alive on `ProxyAgent` and replay stale sockets once on a fresh-socket dispatcher.
+
 ## Selected v0.5.128 backports
 - OAuth exchange can reconnect an existing account while preserving its settings.
 - Align Claude OAuth fingerprint, request shaping, native tool names and error handling; export Codex usage for quota recovery.
