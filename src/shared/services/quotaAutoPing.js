@@ -167,7 +167,7 @@ async function sendCodexPing(connection, providerConfig, proxyOptions, deps) {
       input: buildCodexPingInput(providerConfig.pingText),
       instructions: providerConfig.pingInstructions,
       reasoning: providerConfig.pingReasoningEffort
-        ? { effort: providerConfig.pingReasoningEffort, summary: "auto" }
+        ? { effort: providerConfig.pingReasoningEffort } // executor adds summary only for non-lite models
         : undefined,
       store: false,
       stream: true,

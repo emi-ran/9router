@@ -72,7 +72,7 @@ export const QUOTA_AUTOPING_CONFIG = {
     claude: {
       settingsKey: "claudeAutoPing",    // preserve existing settings contract
       quotaKey: "session (5h)",         // quota key returned by usage handler
-      pingModel: "claude-haiku-4-5-20251001",
+      pingModel: "claude-haiku-5-5",
       pingText: "hi",
       pingMaxTokens: 1,
       // Claude reports no reset time while no 5h window is running; ping then to start one.
@@ -87,8 +87,8 @@ export const QUOTA_AUTOPING_CONFIG = {
       resetAtDriftMs: 30000,
       minPingIntervalMs: 600000,
       skipWhenBlockingQuotaExhausted: true,
-      // gpt-5.6-terra is the lightweight model for auto-pinging Codex 5h reset window.
-      pingModel: "gpt-5.6-terra",
+      // gpt-6.1-terra is the lightweight model for auto-pinging Codex 5h reset window.
+      pingModel: "gpt-6.1-terra",
       pingText: "hi",
       pingInstructions: "Reply with OK.",
       pingReasoningEffort: "none",

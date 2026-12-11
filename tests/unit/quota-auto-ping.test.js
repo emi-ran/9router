@@ -26,7 +26,7 @@ vi.mock("@/shared/constants/config", () => ({
       claude: {
         settingsKey: "claudeAutoPing",
         quotaKey: "session (5h)",
-        pingModel: "claude-haiku-4-5-20251001",
+        pingModel: "claude-haiku-5-5",
         pingText: "hi",
         pingMaxTokens: 1,
         pingWhenIdle: true,
@@ -40,7 +40,7 @@ vi.mock("@/shared/constants/config", () => ({
         resetAtDriftMs: 30000,
         minPingIntervalMs: 600000,
         skipWhenBlockingQuotaExhausted: true,
-        pingModel: "gpt-5.6-terra",
+        pingModel: "gpt-6.1-terra",
         pingText: "hi",
         pingInstructions: "Reply with OK.",
         pingReasoningEffort: "none",
@@ -281,7 +281,7 @@ describe("quota auto-ping", () => {
     expect(deps.updateProviderConnection).not.toHaveBeenCalled();
   });
 
-  it("sends one tiny gpt-5.6-terra Codex request through the executor", async () => {
+  it("sends one tiny gpt-6.1-terra Codex request through the executor", async () => {
     deps.getSettings.mockResolvedValue({ codexAutoPing: { connections: { "codex-1": true } } });
     deps.getProviderConnections.mockImplementation(async ({ provider }) => (
       provider === "codex"
@@ -298,7 +298,7 @@ describe("quota auto-ping", () => {
     const executor = deps.getExecutor.mock.results[0].value;
     expect(deps.getExecutor).toHaveBeenCalledWith("codex");
     expect(executor.execute).toHaveBeenCalledWith(expect.objectContaining({
-      model: "gpt-5.6-terra",
+      model: "gpt-6.1-terra",
       stream: true,
       credentials: expect.objectContaining({
         accessToken: "token",
@@ -306,14 +306,14 @@ describe("quota auto-ping", () => {
         providerSpecificData: { workspaceId: "ws-1" },
       }),
       body: {
-        model: "gpt-5.6-terra",
+        model: "gpt-6.1-terra",
         input: [{
           type: "message",
           role: "user",
           content: [{ type: "input_text", text: "hi" }],
         }],
         instructions: "Reply with OK.",
-        reasoning: { effort: "none", summary: "auto" },
+        reasoning: { effort: "none" },
         store: false,
         stream: true,
       },
@@ -369,7 +369,7 @@ describe("quota auto-ping", () => {
     const [url, init] = deps.proxyAwareFetch.mock.calls[0];
     expect(url).toContain("api.anthropic.com/v1/messages");
     expect(init.headers.Authorization).toBe("Bearer token");
-    expect(JSON.parse(init.body)).toMatchObject({ model: "claude-haiku-4-5-20251001", max_tokens: 1 });
+    expect(JSON.parse(init.body)).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 1 });
     expect(deps.getExecutor).not.toHaveBeenCalled();
   });
 
