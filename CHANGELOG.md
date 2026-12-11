@@ -1,5 +1,11 @@
 # Unreleased
 
+## Selected v0.6.1 backports
+- **Fallback**: release 429 model locks once the live usage endpoint shows quota is back, probe locked accounts in the background while another one serves, and recover Claude locks reset outside 9Router (`claudeQuotaRecovery`).
+- **Codex**: stop in-stream overloads from reaching clients as empty 200s, omit regex lookaround from tool schemas, and time out stalled Responses SSE when buffering JSON (`RESPONSES_JSON_IDLE_TIMEOUT_MS`).
+- **Dependencies**: `npm audit fix` (http-proxy-middleware).
+- Not taken: Token Saver, TTS, Headroom, OpenCode Go and the Claude reset-grant route are outside the basic scope.
+
 ## Selected v0.5.131 backports
 - **Claude**: keep signed thinking across turns and CAIS/CAQS signature format changes (`claudeThinkingStore`), and ride the Claude Code TLS wire to first-party Anthropic via `wreq-js` 3.3.0 with native fallback.
 - **Fallback**: back off on provider quota wording (`rate_limit_exceeded`, `tokens per minute`, `requests per minute`, `exceeded your current quota`).
