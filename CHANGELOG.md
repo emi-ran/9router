@@ -1,5 +1,11 @@
 # Unreleased
 
+## Selected v0.6.2 backports
+- **Codex**: keep queued requests failover-safe until the overload arrives (up to 4 minutes); add GPT 6.3 Astra (client version 0.177.1) and GPT 6.2 Sol/Astra pricing.
+- **Antigravity**: onboard the account when no Cloud Code project exists.
+- **Ollama**: keep multi-byte UTF-8 characters across stream chunks.
+- Not taken: Cursor, Kiro, ChatGPT plan, Google AI Plan, OpenDesign, Kimi and MiniMax China changes are outside the basic scope.
+
 ## Selected v0.6.1 backports
 - **Fallback**: release 429 model locks once the live usage endpoint shows quota is back, probe locked accounts in the background while another one serves, and recover Claude locks reset outside 9Router (`claudeQuotaRecovery`).
 - **Codex**: stop in-stream overloads from reaching clients as empty 200s, omit regex lookaround from tool schemas, and time out stalled Responses SSE when buffering JSON (`RESPONSES_JSON_IDLE_TIMEOUT_MS`).
