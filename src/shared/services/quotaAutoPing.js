@@ -1,4 +1,7 @@
-// Quota auto-ping scheduler: warms 5h windows by sending tiny opt-in requests right after reset.
+// Quota auto-ping scheduler: warms 5h windows by sending tiny opt-in requests after reset.
+// With several opted-in accounts per provider, window starts are spaced windowMs / N apart so
+// resets arrive one after another instead of all at once. Spacing is derived from live reset
+// times on every tick, so provider-side global resets and account changes re-space themselves.
 import "open-sse/index.js";
 
 import { getSettings, getProviderConnections, updateProviderConnection } from "@/lib/localDb";
@@ -188,15 +191,20 @@ function shouldSkipAfterFailure(state, key, nowMs = Date.now()) {
   return failedAt && nowMs - failedAt < C.failureCooldownMs;
 }
 
-async function pingConnection(conn, provider, providerConfig, handler, deps, state = g) {
+// Reports where one account stands: null (unusable now, not part of the rotation),
+// { unknown } (first look, cannot tell running from idle), { startedAt } (window running)
+// or { ping } (no running window, ready to be started).
+async function inspectConnection(conn, provider, providerConfig, handler, deps, state) {
   const key = cacheKey(provider, conn.id);
 
   // resetAt is stable for time-based windows; Codex polls every tick because inactive windows slide forward.
   const cachedReset = state.resetCache[key];
-  if (!providerConfig.pingWhenResetAtSlides && cachedReset && Date.now() < new Date(cachedReset).getTime() - C.refreshAheadMs) return;
+  if (!providerConfig.pingWhenResetAtSlides && cachedReset && Date.now() < new Date(cachedReset).getTime() - C.refreshAheadMs) {
+    return { startedAt: new Date(cachedReset).getTime() - C.windowMs };
+  }
 
   // Avoid hammering provider auth/quota endpoints if a ping failed recently.
-  if (shouldSkipAfterFailure(state, key)) return;
+  if (shouldSkipAfterFailure(state, key)) return null;
 
   const proxyCfg = await deps.resolveConnectionProxyConfig(conn.providerSpecificData);
   const proxyOptions = buildProxyOptions(proxyCfg);
@@ -208,7 +216,7 @@ async function pingConnection(conn, provider, providerConfig, handler, deps, sta
   } catch (e) {
     state.failureCache[key] = Date.now();
     console.warn(`[AutoPing] ${provider}:${conn.id}: refresh failed: ${e.message}`);
-    return;
+    return null;
   }
 
   const usage = await handler.getUsage(connection.accessToken, proxyOptions);
@@ -217,37 +225,51 @@ async function pingConnection(conn, provider, providerConfig, handler, deps, sta
   const resetAt = quota?.resetAt || null;
   // No running window: the provider reports an untouched quota without a reset time.
   const idle = providerConfig.pingWhenIdle === true && !resetAt && toFiniteNumber(quota?.used) === 0;
-  if (!resetAt && !idle) return;
+  if (!resetAt && !idle) return null;
 
   if (resetAt) state.resetCache[key] = resetAt;
   else delete state.resetCache[key];
 
-  if (providerConfig.skipWhenBlockingQuotaExhausted && hasExhaustedBlockingQuota(quotas, providerConfig.quotaKey)) return;
-  if (isQuotaExhausted(quota)) return;
-  if (providerConfig.weeklyQuotaKey && isQuotaExhausted(quotas[providerConfig.weeklyQuotaKey])) return;
+  if (providerConfig.skipWhenBlockingQuotaExhausted && hasExhaustedBlockingQuota(quotas, providerConfig.quotaKey)) return null;
+  if (providerConfig.weeklyQuotaKey && isQuotaExhausted(quotas[providerConfig.weeklyQuotaKey])) return null;
 
-  // A sliding codex quota reset just gave this account a fresh window: clear any
-  // stale model locks so routing can retry it immediately instead of waiting out
-  // the previous usage_limit_reached cooldown.
   const now = Date.now();
   const resetKey = resetAt ? normalizeResetKey(resetAt) : null;
   const lastPingedResetKey = connection.lastPingedResetKey || normalizeResetKey(connection.lastPingedResetAt);
 
-  // Claude waits for reset. Codex pings only when resetAt slides, which means the 5h window is inactive.
-  if (!idle && !shouldPingForReset(providerConfig, cachedReset, resetAt, now)) return;
-  if (wasPingedRecently(connection, providerConfig.minPingIntervalMs, now)) return;
-  if (!idle && lastPingedResetKey === resetKey) return;
+  const runningSince = resetAt ? new Date(resetAt).getTime() - C.windowMs : null;
+  if (isQuotaExhausted(quota)) return { startedAt: runningSince };
 
-  if (providerConfig.pingWhenResetAtSlides) {
-    await deps.updateProviderConnection(connection.id, buildClearModelLocksUpdate(connection));
+  const lastPingAtMs = new Date(connection.lastPingAt).getTime();
+  const pingedAt = Number.isFinite(lastPingAtMs) ? lastPingAtMs : null;
+  if (wasPingedRecently(connection, providerConfig.minPingIntervalMs, now)) return { startedAt: pingedAt };
+
+  // Claude waits for reset. Codex pings only when resetAt slides, which means the 5h window is inactive.
+  if (!idle && !shouldPingForReset(providerConfig, cachedReset, resetAt, now)) {
+    if (providerConfig.pingWhenResetAtSlides && !cachedReset) return { unknown: true };
+    return { startedAt: runningSince };
   }
+  if (!idle && lastPingedResetKey === resetKey) return { startedAt: pingedAt };
+
+  // A sliding codex quota reset just gave this account a fresh window: clear any
+  // stale model locks so routing can retry it immediately, even while its ping waits its turn.
+  if (providerConfig.pingWhenResetAtSlides) {
+    const cleared = buildClearModelLocksUpdate(connection);
+    if (Object.keys(cleared).length > 0) await deps.updateProviderConnection(connection.id, cleared);
+  }
+
+  return { ping: () => pingConnection(connection, provider, providerConfig, handler, proxyOptions, resetAt, resetKey, deps, state) };
+}
+
+async function pingConnection(connection, provider, providerConfig, handler, proxyOptions, resetAt, resetKey, deps, state) {
+  const key = cacheKey(provider, connection.id);
 
   const ok = await handler.sendPing(connection, providerConfig, proxyOptions, deps);
   if (!ok) {
     // Do not mark reset as pinged unless upstream accepted the tiny request.
     state.failureCache[key] = Date.now();
     console.warn(`[AutoPing] ${provider}:${connection.id}: ping failed (reset ${resetAt || "idle"})`);
-    return;
+    return false;
   }
 
   delete state.failureCache[key];
@@ -257,6 +279,38 @@ async function pingConnection(conn, provider, providerConfig, handler, deps, sta
     updatedAt: new Date().toISOString(),
   });
   console.log(`[AutoPing] ${provider}:${connection.id}: ping sent (reset ${resetAt || "idle"})`);
+  return true;
+}
+
+// Starts waiting accounts in priority order, keeping starts windowMs / N apart.
+async function runProvider(provider, providerConfig, handler, targets, deps, state) {
+  const fail = (conn, e) => {
+    state.failureCache[cacheKey(provider, conn.id)] = Date.now();
+    console.warn(`[AutoPing] ${provider}:${conn.id}: ${e.message}`);
+  };
+
+  const members = [];
+  for (const conn of targets) {
+    try {
+      const member = await inspectConnection(conn, provider, providerConfig, handler, deps, state);
+      if (member) members.push({ conn, ...member });
+    } catch (e) {
+      fail(conn, e);
+    }
+  }
+  if (members.some((member) => member.unknown)) return;
+
+  // Two ticks of slack so scheduler jitter does not push every cycle later.
+  const gapMs = C.windowMs / members.length - 2 * C.tickIntervalMs;
+  let latestStart = Math.max(-Infinity, ...members.map((member) => member.startedAt ?? -Infinity));
+  for (const { conn, ping } of members) {
+    if (!ping || Date.now() - latestStart < gapMs) continue;
+    try {
+      if (await ping()) latestStart = Date.now();
+    } catch (e) {
+      fail(conn, e);
+    }
+  }
 }
 
 function createDefaultDeps() {
@@ -286,14 +340,7 @@ export async function runQuotaAutoPingTick(deps = createDefaultDeps(), state = g
 
       const conns = await deps.getProviderConnections({ provider, isActive: true });
       const targets = conns.filter((conn) => conn.authType === "oauth" && enabledMap[conn.id] === true);
-      for (const conn of targets) {
-        try {
-          await pingConnection(conn, provider, providerConfig, handler, deps, state);
-        } catch (e) {
-          state.failureCache[cacheKey(provider, conn.id)] = Date.now();
-          console.warn(`[AutoPing] ${provider}:${conn.id}: ${e.message}`);
-        }
-      }
+      await runProvider(provider, providerConfig, handler, targets, deps, state);
     }
   } catch (e) {
     console.warn("[AutoPing] tick error:", e.message);

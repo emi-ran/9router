@@ -19,6 +19,7 @@ vi.mock("@/app/api/usage/[connectionId]/route.js", () => ({
 vi.mock("@/shared/constants/config", () => ({
   QUOTA_AUTOPING_CONFIG: {
     tickIntervalMs: 60000,
+    windowMs: 18000000,
     pingLeadMs: 0,
     refreshAheadMs: 300000,
     failureCooldownMs: 900000,
@@ -420,5 +421,74 @@ describe("quota auto-ping", () => {
     deps.getProviderConnections.mockResolvedValue([]);
     await runQuotaAutoPingTick(deps, state);
     expect(deps.proxyAwareFetch).not.toHaveBeenCalled();
+  });
+
+  describe("staggered window starts", () => {
+    const at = (iso) => vi.setSystemTime(new Date(iso));
+    function optInClaudes(ids, sessions, connections = {}) {
+      deps.getSettings.mockResolvedValue({
+        claudeAutoPing: { connections: Object.fromEntries(ids.map((id) => [id, true])) },
+      });
+      deps.getProviderConnections.mockImplementation(async ({ provider }) => (
+        provider === "claude"
+          ? ids.map((id) => ({ id, provider: "claude", authType: "oauth", accessToken: id, ...connections[id] }))
+          : []
+      ));
+      getClaudeUsage.mockImplementation(async (token) => ({ quotas: { "session (5h)": sessions[token] } }));
+    }
+    const idle = { used: 0, total: 100, resetAt: null };
+    const running = (resetAt) => ({ used: 5, total: 100, resetAt });
+    const pinged = () => deps.proxyAwareFetch.mock.calls.map(([, init]) => init.headers.Authorization.split(" ")[1]);
+
+    it("starts only the highest-priority account when all are idle", async () => {
+      optInClaudes(["a", "b", "c"], { a: idle, b: idle, c: idle });
+      await runQuotaAutoPingTick(deps, state);
+      expect(pinged()).toEqual(["a"]);
+    });
+
+    it("waits windowMs / N after the latest start", async () => {
+      // "a" started at 12:00; with two accounts "b" is due around 14:30.
+      optInClaudes(["a", "b"], { a: running("2026-01-01T17:00:00.000Z"), b: idle });
+      at("2026-01-01T14:00:00.000Z");
+      await runQuotaAutoPingTick(deps, state);
+      expect(pinged()).toEqual([]);
+
+      at("2026-01-01T14:30:00.000Z");
+      await runQuotaAutoPingTick(deps, state);
+      expect(pinged()).toEqual(["b"]);
+    });
+
+    it("shortens the gap as accounts are added", async () => {
+      optInClaudes(["a", "b", "c", "d"], { a: running("2026-01-01T17:00:00.000Z"), b: idle, c: idle, d: idle });
+      at("2026-01-01T13:15:00.000Z");
+      await runQuotaAutoPingTick(deps, state);
+      expect(pinged()).toEqual(["b"]);
+    });
+
+    it("leaves weekly-exhausted accounts out of the spacing", async () => {
+      optInClaudes(["a", "b", "c"], { a: running("2026-01-01T17:00:00.000Z"), b: idle, c: idle });
+      getClaudeUsage.mockImplementation(async (token) => ({
+        quotas: {
+          "session (5h)": token === "a" ? running("2026-01-01T17:00:00.000Z") : idle,
+          "weekly (7d)": { used: token === "c" ? 100 : 1, total: 100 },
+        },
+      }));
+      at("2026-01-01T13:45:00.000Z"); // due for three accounts, not for two
+      await runQuotaAutoPingTick(deps, state);
+      expect(pinged()).toEqual([]);
+    });
+
+    it("holds Codex pings until every account has been classified", async () => {
+      deps.getSettings.mockResolvedValue({ codexAutoPing: { connections: { x: true, y: true } } });
+      deps.getProviderConnections.mockImplementation(async ({ provider }) => (
+        provider === "codex" ? ["x", "y"].map((id) => ({ id, provider: "codex", authType: "oauth", accessToken: id })) : []
+      ));
+      state.resetCache["codex:x"] = "2026-01-01T17:00:00.000Z";
+      getCodexUsage.mockImplementation(async (token) => ({
+        quotas: { session: { used: 1, total: 100, resetAt: token === "x" ? "2026-01-01T17:01:00.000Z" : "2026-01-01T13:00:00.000Z" } },
+      }));
+      await runQuotaAutoPingTick(deps, state);
+      expect(deps.getExecutor).not.toHaveBeenCalled();
+    });
   });
 });

@@ -65,6 +65,7 @@ export const CLIENT_STORE_TTL_MS = 60000;
 // Quota auto-ping: keep 5h windows warm by sending a tiny request right after reset.
 export const QUOTA_AUTOPING_CONFIG = {
   tickIntervalMs: 60000,                // scheduler tick
+  windowMs: 5 * 60 * 60 * 1000,         // quota window length; N accounts start windowMs / N apart
   pingLeadMs: 0,                        // never fire early: a ping before reset only lands in the old window
   refreshAheadMs: 300000,               // refetch usage when within 5min of reset
   failureCooldownMs: 900000,            // avoid failed ping spam while upstream/auth is unhealthy

@@ -1,5 +1,8 @@
 # Unreleased
 
+## Basic
+- **Auto ping**: with several opted-in accounts per provider, 5h window starts are now spaced 5h / N apart in priority order, so accounts no longer reset all at once. Weekly-exhausted accounts are left out of the spacing; provider-side global resets re-space themselves.
+
 ## Selected v0.6.2 backports
 - **Codex**: keep queued requests failover-safe until the overload arrives (up to 4 minutes); add GPT 6.3 Astra (client version 0.177.1) and GPT 6.2 Sol/Astra pricing.
 - **Antigravity**: onboard the account when no Cloud Code project exists.
