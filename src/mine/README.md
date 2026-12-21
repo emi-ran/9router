@@ -58,7 +58,7 @@ Browser-to-OpenAI voice calls over WebRTC, backed by Codex OAuth accounts. The a
 
 - Max 300 s per call. A server timer hangs the call up (with a few retries), then drops it.
 - No limit on concurrent calls (upstream accepted 7 at once in a test); each call spends Codex account quota.
-- The time limit lives in `src/mine/voice/constants.js`.
+- The time limits (`CALL_LIMIT_MS`, `LEASE_MS`, `MAX_CALL_MS`) live in `src/mine/voice/constants.js`.
 - The call registry is in memory. A restart forgets all calls: 9router can no longer hang them up or enforce their limit, and the slots are freed.
 
 ### Client flow

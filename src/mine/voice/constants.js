@@ -13,7 +13,11 @@ export const CREATE_URL = "https://chatgpt.com/backend-api/codex/realtime/calls?
 export const HANGUP_URL_BASE = "wss://api.openai.com/v1/live/";
 export const USER_AGENT = `9router/${pkg.version || "0.0.0"}`;
 
+// A call lives at least CALL_LIMIT_MS. Each keepalive pushes its end to now + LEASE_MS, up to
+// MAX_CALL_MS after it started, so a call whose client went away is hung up within a lease.
 export const CALL_LIMIT_MS = 300_000;
+export const LEASE_MS = 90_000;
+export const MAX_CALL_MS = 7_200_000;
 export const HANGUP_ATTEMPTS = 3;
 export const HANGUP_RETRY_MS = 2_000;
 export const HANGUP_TIMEOUT_MS = 8_000;

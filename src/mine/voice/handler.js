@@ -6,7 +6,7 @@ import {
 import { checkAndRefreshToken } from "@/sse/services/tokenRefresh.js";
 import {
   CALL_ID_PATTERN, CALL_LIMIT_MS, CODEX_PROVIDER, CREATE_TIMEOUT_MS, HANGUP_ATTEMPTS, HANGUP_RETRY_MS,
-  HANGUP_URL_BASE, REFRESH_TIMEOUT_MS, VOICE_SCOPE,
+  HANGUP_URL_BASE, LEASE_MS, MAX_CALL_MS, REFRESH_TIMEOUT_MS, VOICE_SCOPE,
 } from "./constants.js";
 import { VoiceError, buildUpstreamBody, parseCreateBody, readJsonBody } from "./validate.js";
 import { getCall, hashKey, ownsCall, removeCall, reserveSlot } from "./registry.js";
@@ -229,6 +229,8 @@ export async function handleVoiceCreate(request) {
       sessionId: call.sessionId,
       voiceSessionId: call.voiceSessionId,
       expiresAt: Math.min(Date.now() + CALL_LIMIT_MS, eventPolicy ? Date.parse(eventPolicy.expiresAt) : Infinity),
+      // The latest a keepalive may push the end to.
+      hardEnd: Math.min(Date.now() + MAX_CALL_MS, eventPolicy ? Date.parse(eventPolicy.expiresAt) : Infinity),
       timer: null,
       closing: null,
     };
@@ -250,6 +252,26 @@ export async function handleVoiceCreate(request) {
     return failure(error);
   } finally {
     reservation?.release();
+  }
+}
+
+// Pushes the end of a live call to now + LEASE_MS (never earlier than it was, never past hardEnd).
+// A client that keeps calling this keeps the call; one that disappears loses it within a lease.
+export async function handleVoiceKeepalive(request, id) {
+  try {
+    const key = await authorize(request);
+    if (!key) return errorResponse(401, "Valid API key required");
+    const entry = typeof id === "string" && CALL_ID_PATTERN.test(id) ? getCall(id) : null;
+    if (!entry || !ownsCall(entry, key) || entry.closing) return errorResponse(404, "Voice call not found");
+    const next = Math.min(Math.max(entry.expiresAt, Date.now() + LEASE_MS), entry.hardEnd);
+    if (next !== entry.expiresAt) {
+      entry.expiresAt = next;
+      clearTimeout(entry.timer);
+      entry.timer = setTimeout(() => { void expireCall(entry); }, Math.max(0, next - Date.now()));
+    }
+    return Response.json({ id: entry.id, expires_at: Math.floor(entry.expiresAt / 1000) }, { headers: JSON_HEADERS });
+  } catch {
+    return errorResponse(502, "Codex voice keepalive failed");
   }
 }
 

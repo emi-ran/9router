@@ -53,8 +53,9 @@ import { POST as createCall } from "../../src/app/api/v1/live/route.js";
 import * as liveRoute from "../../src/app/api/v1/live/route.js";
 import { DELETE as deleteCall } from "../../src/app/api/v1/live/[id]/route.js";
 import * as liveIdRoute from "../../src/app/api/v1/live/[id]/route.js";
+import { POST as keepaliveCall } from "../../src/app/api/v1/live/[id]/keepalive/route.js";
 import { getCall, resetRegistryForTests } from "../../src/mine/voice/registry.js";
-import { CALL_LIMIT_MS, HANGUP_ATTEMPTS, HANGUP_RETRY_MS } from "../../src/mine/voice/constants.js";
+import { CALL_LIMIT_MS, HANGUP_ATTEMPTS, HANGUP_RETRY_MS, LEASE_MS, MAX_CALL_MS } from "../../src/mine/voice/constants.js";
 
 const KEY = "test-client-key";
 const OTHER_KEY = "test-other-key";
@@ -669,6 +670,54 @@ describe("no concurrency limit", () => {
     expect(gates).toHaveLength(4);
     gates.forEach((g) => g(null));
     for (const p of pending) expect((await p).status).toBe(503);
+  });
+});
+
+describe("keepalive", () => {
+  const ping = (id, key = KEY) => keepaliveCall(new Request(`http://localhost/v1/live/${id}/keepalive`, { method: "POST", headers: { authorization: `Bearer ${key}` } }), paramsOf(id));
+  const clock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  it("extends a call by one lease from now and the call survives past the first limit", async () => {
+    clock();
+    const { id } = await openOne();
+    await vi.advanceTimersByTimeAsync(CALL_LIMIT_MS - 20_000);
+    const reply = await ping(id);
+    expect(reply.status).toBe(200);
+    expect((await reply.json()).expires_at).toBe(Math.floor((Date.now() + LEASE_MS) / 1000));
+    await vi.advanceTimersByTimeAsync(LEASE_MS - 1);
+    expect(getCall(id)).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    expect(getCall(id)).toBeNull();
+  });
+
+  it("never shortens a call that has not reached its first limit", async () => {
+    clock();
+    const { id } = await openOne();
+    const before = getCall(id).expiresAt;
+    expect((await ping(id)).status).toBe(200);
+    expect(getCall(id).expiresAt).toBe(before);
+  });
+
+  it("keeps a call alive while it is pinged, up to the hard maximum", async () => {
+    clock();
+    const { id } = await openOne();
+    for (let elapsed = 0; elapsed < MAX_CALL_MS - 60_000; elapsed += 60_000) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getCall(id)).not.toBeNull();
+      await ping(id);
+    }
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await ping(id);
+    await vi.advanceTimersByTimeAsync(LEASE_MS);
+    await flush();
+    expect(getCall(id)).toBeNull();
+  });
+
+  it("is refused for another key and for an unknown call", async () => {
+    const { id } = await openOne();
+    expect((await ping(id, OTHER_KEY)).status).toBe(404);
+    expect((await ping("rtc_u32_unknown")).status).toBe(404);
   });
 });
 
