@@ -47,7 +47,6 @@ Browser-to-OpenAI voice calls over WebRTC, backed by Codex OAuth accounts. The a
   - `instructions` (optional): string, max 16000 chars.
   - `context` (optional): max 50 items `{role: "user"|"assistant", text}`, max 16000 chars total.
 - 201: `{ "id", "sdp" (answer), "expires_at" }` plus `Location: /v1/live/{id}`. `expires_at` is the 9router hard limit (unix seconds).
-- 429 when 2 calls are already in flight (creations count).
 
 ### DELETE /v1/live/{id}
 
@@ -58,8 +57,8 @@ Browser-to-OpenAI voice calls over WebRTC, backed by Codex OAuth accounts. The a
 ### Limits
 
 - Max 300 s per call. A server timer hangs the call up (with a few retries), then drops it.
-- Max 2 concurrent calls in total.
-- Both constants live in one place in `src/mine/voice/`.
+- No limit on concurrent calls (upstream accepted 7 at once in a test); each call spends Codex account quota.
+- The time limit lives in `src/mine/voice/constants.js`.
 - The call registry is in memory. A restart forgets all calls: 9router can no longer hang them up or enforce their limit, and the slots are freed.
 
 ### Client flow

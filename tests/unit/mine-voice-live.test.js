@@ -653,42 +653,22 @@ describe("time limit", () => {
   });
 });
 
-describe("concurrency limit", () => {
-  it("allows at most two in-flight or committed calls", async () => {
+describe("no concurrency limit", () => {
+  it("accepts many committed calls at once and each can be closed", async () => {
+    const calls = [];
+    for (let i = 0; i < 6; i++) calls.push(await openOne());
+    expect(new Set(calls.map((c) => c.id)).size).toBe(6);
+    for (const c of calls) expect((await deleteCall(del(c.id), paramsOf(c.id))).status).toBe(200);
+  });
+
+  it("accepts many in-flight creations at once", async () => {
     const gates = [];
     deps.getProviderCredentials.mockImplementation(() => new Promise((resolve) => gates.push(resolve)));
-    const first = createCall(post({ sdp: SDP_OFFER }));
-    const second = createCall(post({ sdp: SDP_OFFER }));
-    for (let i = 0; i < 50 && gates.length < 2; i++) await flush();
-    expect(gates).toHaveLength(2);
-    expect((await createCall(post({ sdp: SDP_OFFER }))).status).toBe(429);
-    expect(deps.getProviderCredentials).toHaveBeenCalledTimes(2);
-    gates[0](null);
-    gates[1](null);
-    expect((await first).status).toBe(503);
-    expect((await second).status).toBe(503);
-    deps.getProviderCredentials.mockResolvedValue(account());
-    expect((await createCall(post({ sdp: SDP_OFFER }))).status).toBe(201);
-  });
-
-  it("counts committed calls against the limit and frees the slot on DELETE", async () => {
-    const a = await openOne();
-    await openOne();
-    expect((await createCall(post({ sdp: SDP_OFFER }))).status).toBe(429);
-    expect((await deleteCall(del(a.id), paramsOf(a.id))).status).toBe(200);
-    expect((await createCall(post({ sdp: SDP_OFFER }))).status).toBe(201);
-  });
-
-  it("frees the slot when a call fails after reservation", async () => {
-    deps.proxyAwareFetch.mockImplementation(async () => new Response("x", { status: 500 }));
-    await createCall(post({ sdp: SDP_OFFER }));
-    await createCall(post({ sdp: SDP_OFFER }));
-    await createCall(post({ sdp: SDP_OFFER }));
-    let n = 0;
-    deps.proxyAwareFetch.mockImplementation(async () => created(`${CALL_ID}_ok${n++}`));
-    await openOne();
-    await openOne();
-    expect((await createCall(post({ sdp: SDP_OFFER }))).status).toBe(429);
+    const pending = [1, 2, 3, 4].map(() => createCall(post({ sdp: SDP_OFFER })));
+    for (let i = 0; i < 50 && gates.length < 4; i++) await flush();
+    expect(gates).toHaveLength(4);
+    gates.forEach((g) => g(null));
+    for (const p of pending) expect((await p).status).toBe(503);
   });
 });
 

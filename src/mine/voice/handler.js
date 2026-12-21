@@ -212,7 +212,6 @@ export async function handleVoiceCreate(request) {
     // before any account selection or upstream call.
     const parsed = parseCreateBody(await readJsonBody(request));
     reservation = reserveSlot();
-    if (!reservation) return errorResponse(429, "Voice call capacity reached");
 
     if (eventPolicy) {
       const denial = await chargeEventKey(key, eventPolicy.liveUsd, eventPolicy);

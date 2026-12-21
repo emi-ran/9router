@@ -1,5 +1,4 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { MAX_CONCURRENT_CALLS } from "./constants.js";
 
 // In-memory registry, kept on globalThis so Next dev module reloads share it.
 // A process restart forgets all calls (documented limitation).
@@ -23,10 +22,9 @@ export function getCall(id) {
   return state().calls.get(id) || null;
 }
 
-// Synchronous check-and-reserve: pending creations count against the limit.
+// Reserves a pending creation. There is no concurrency limit; upstream accepts many calls at once.
 export function reserveSlot() {
   const s = state();
-  if (s.calls.size + s.reserved >= MAX_CONCURRENT_CALLS) return null;
   s.reserved += 1;
   let settled = false;
   return {

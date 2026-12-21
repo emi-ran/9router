@@ -13,7 +13,6 @@ export const CREATE_URL = "https://chatgpt.com/backend-api/codex/realtime/calls?
 export const HANGUP_URL_BASE = "wss://api.openai.com/v1/live/";
 export const USER_AGENT = `9router/${pkg.version || "0.0.0"}`;
 
-export const MAX_CONCURRENT_CALLS = 2;
 export const CALL_LIMIT_MS = 300_000;
 export const HANGUP_ATTEMPTS = 3;
 export const HANGUP_RETRY_MS = 2_000;

@@ -138,7 +138,7 @@ export default function MediaProviderDetailPage() {
             <span className="material-symbols-outlined text-[20px] mt-0.5">warning</span>
             <p className="text-sm">
               Unofficial upstream: it may change or restrict Codex accounts at any time. Each call spends Codex account quota.
-              An API key is always required, even when Require API key is off. At most 2 concurrent calls, 300 s each.
+              An API key is always required, even when Require API key is off. No concurrent call limit, 300 s each.
             </p>
           </div>
           <p className="text-sm text-text-muted">
