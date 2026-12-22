@@ -78,7 +78,6 @@ export default function ProviderDetailPage() {
   const [kiloFreeModels, setKiloFreeModels] = useState([]);
   const [disabledModelIds, setDisabledModelIds] = useState([]);
   const [confirmState, setConfirmState] = useState(null);
-  const [showAgRiskModal, setShowAgRiskModal] = useState(false);
   const [oneByOneRunning, setOneByOneRunning] = useState(false);
   const [oneByOneStopping, setOneByOneStopping] = useState(false);
   const [oneByOneCurrentConnectionId, setOneByOneCurrentConnectionId] = useState(null);
@@ -88,20 +87,11 @@ export default function ProviderDetailPage() {
 
   const { copied, copy } = useCopyToClipboard();
 
-  const AG_RISK_STORAGE_KEY = "ag_risk_confirmed";
-
   const openOAuthConnection = () => {
     setShowOAuthModal(true);
   };
 
   const triggerOAuthConnection = () => {
-    if (providerId === "antigravity" && typeof window !== "undefined") {
-      const confirmed = window.localStorage.getItem(AG_RISK_STORAGE_KEY) === "true";
-      if (!confirmed) {
-        setShowAgRiskModal(true);
-        return;
-      }
-    }
     // Xiaomi Desktop: auto-import local credentials first, OAuth as fallback
 
     if (isOAuth) {
@@ -120,18 +110,6 @@ export default function ProviderDetailPage() {
   const triggerAddConnection = () => {
     if (isOAuth) {
       triggerOAuthConnection();
-      return;
-    }
-    triggerApiKeyConnection();
-  };
-
-  const handleAgRiskConfirm = () => {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(AG_RISK_STORAGE_KEY, "true");
-    }
-    setShowAgRiskModal(false);
-    if (isOAuth) {
-      openOAuthConnection();
       return;
     }
     triggerApiKeyConnection();
@@ -1581,7 +1559,7 @@ export default function ProviderDetailPage() {
         proxyPools={proxyPools}
         onSave={handleUpdateConnection}
         // Codex saves the connection inside its own proxy flow, so it cannot reconnect in place.
-        onReconnect={["claude", "antigravity"].includes(providerId) ? handleReconnect : undefined}
+        onReconnect={providerId === "claude" ? handleReconnect : undefined}
         onClose={() => setShowEditModal(false)}
       />
       {false}
@@ -1609,18 +1587,6 @@ export default function ProviderDetailPage() {
       )}
 
       {false}
-
-      {/* AG Risk Confirmation Modal */}
-      <ConfirmModal
-        isOpen={showAgRiskModal}
-        onClose={() => setShowAgRiskModal(false)}
-        onConfirm={handleAgRiskConfirm}
-        title="Risk Notice"
-        message={providerInfo?.deprecationNotice}
-        confirmText="I Understand, Continue"
-        cancelText="Cancel"
-        variant="danger"
-      />
 
       {/* Confirm Modal */}
       <ConfirmModal

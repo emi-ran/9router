@@ -50,9 +50,13 @@ vi.mock("@/shared/constants/config", () => ({
   },
 }));
 
-vi.mock("open-sse/providers/shared.js", () => ({
-  CLAUDE_CLI_SPOOF_HEADERS: { "anthropic-version": "2023-06-01" },
-}));
+vi.mock("open-sse/providers/shared.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    CLAUDE_CLI_SPOOF_HEADERS: { "anthropic-version": "2023-06-01" },
+  };
+});
 
 vi.mock("open-sse/services/usage/shared.js", () => ({
   U: () => ({ baseUrl: "https://chatgpt.com/backend-api/codex/responses" }),

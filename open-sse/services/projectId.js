@@ -10,11 +10,7 @@
 import {
     CLOUD_CODE_API,
     LOAD_CODE_ASSIST_HEADERS,
-    ANTIGRAVITY_LOAD_CODE_ASSIST_HEADERS,
     LOAD_CODE_ASSIST_METADATA,
-    ANTIGRAVITY_ONBOARD_ATTEMPTS,
-    ANTIGRAVITY_ONBOARD_POLL_MS,
-    ANTIGRAVITY_ONBOARD_TIMEOUT_MS,
 } from "../config/appConstants.js";
 
 // ─── Cache ────────────────────────────────────────────────────────────────────
@@ -182,7 +178,7 @@ export function removeConnection(connectionId) {
  */
 async function fetchProjectId(accessToken, signal, provider) {
     const endpoints = CLOUD_CODE_API[provider] || CLOUD_CODE_API["gemini-cli"];
-    const headers = provider === "antigravity" ? ANTIGRAVITY_LOAD_CODE_ASSIST_HEADERS : LOAD_CODE_ASSIST_HEADERS;
+    const headers = LOAD_CODE_ASSIST_HEADERS;
 
     // Determine the tier to use for onboarding
     let tierID = "legacy-tier";
@@ -235,10 +231,10 @@ async function onboardUser(accessToken, tierID, externalSignal, endpoints, provi
     console.log(`[ProjectId] Onboarding user with tier: ${tierID}`);
 
     const reqBody = { tier_id: tierID, metadata: LOAD_CODE_ASSIST_METADATA };
-    const headers = provider === "antigravity" ? ANTIGRAVITY_LOAD_CODE_ASSIST_HEADERS : LOAD_CODE_ASSIST_HEADERS;
-    const MAX_ATTEMPTS = Number(process.env.ONBOARD_MAX_ATTEMPTS) || ANTIGRAVITY_ONBOARD_ATTEMPTS;
-    const BASE_RETRY_DELAY_MS = Number(process.env.ONBOARD_RETRY_DELAY_MS) || ANTIGRAVITY_ONBOARD_POLL_MS;
-    const ATTEMPT_TIMEOUT_MS = Number(process.env.ONBOARD_TIMEOUT_MS) || ANTIGRAVITY_ONBOARD_TIMEOUT_MS;
+    const headers = LOAD_CODE_ASSIST_HEADERS;
+    const MAX_ATTEMPTS = Number(process.env.ONBOARD_MAX_ATTEMPTS) || 5;
+    const BASE_RETRY_DELAY_MS = Number(process.env.ONBOARD_RETRY_DELAY_MS) || 2000;
+    const ATTEMPT_TIMEOUT_MS = Number(process.env.ONBOARD_TIMEOUT_MS) || 15000;
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         // Bail out immediately if the connection was removed

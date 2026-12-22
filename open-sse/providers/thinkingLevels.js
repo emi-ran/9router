@@ -54,8 +54,12 @@ const PATTERN_THINKING = [
   // ahead of the unqualified *mimo*v2.6* one below — that one describes Xiaomi's
   // own API, and its [none..xhigh] set would make max unreachable here (the
   // deepseek wire branch clamps max→high when the declared set lacks it).
+  { pattern: "*gemini-helium*", levels: [...L.gemini, "xhigh"] },
   { provider: "opencode", pattern: "*mimo*v2.6*", levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
   { pattern: "*mimo*v2.6*", levels: ["none", "low", "medium", "high", "xhigh"] },
+  // Muse Ember lists minimal/low/medium/high/xhigh/max in both lanes that serve it.
+  { provider: "openrouter", pattern: "*muse-ember*", levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
+  { pattern: "*muse-ember*", levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
   // mimo-v2.5-pro on opencode-go rejects reasoning_effort "max" (probed live); v2.5 accepts it.
   { pattern: "*mimo*v2.5-pro*", levels: ["none", "low", "medium", "high", "xhigh"] },
   // DeepSeek v4.* (Alibaba MaaS, probed live): effort low|medium|high|xhigh|max
@@ -80,8 +84,8 @@ const PATTERN_THINKING = [
 ];
 
 // Returns valid thinking levels for a model, or null when the model has no reasoning.
-export function getThinkingLevels(provider, model) {
-  const caps = getCapabilitiesForModel(provider, model);
+export function getThinkingLevels(provider, model, precomputedCaps = null) {
+  const caps = precomputedCaps || getCapabilitiesForModel(provider, model);
   if (!caps.reasoning) return null;
   const baseId = String(model || "").replace(/\([^()]+\)\s*$/, "");
   const modelLevels = provider === "codex"
@@ -90,7 +94,7 @@ export function getThinkingLevels(provider, model) {
   const hit = PATTERN_THINKING.find((entry) =>
     (!entry.provider || entry.provider === provider) && matchPattern(entry.pattern, model)
   );
-  let levels = modelLevels || hit?.levels || FORMAT_LEVELS[caps.thinkingFormat] || L.base;
+  let levels = modelLevels || caps.thinkingLevels || hit?.levels || FORMAT_LEVELS[caps.thinkingFormat] || L.base;
   if (caps.thinkingCanDisable === false) levels = levels.filter((l) => l !== "none");
   return levels;
 }

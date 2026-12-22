@@ -126,23 +126,12 @@ function headerValue(headers, key) {
 }
 
 // Read client-provided session id from headers/body (no generation)
-// Antigravity envelope carries session in request.sessionId; requestId embeds conversation uuid
-const ANTIGRAVITY_CONV_RE = /^[a-z]+\/([0-9a-f-]{36})\//i;
-function extractAntigravitySession(body) {
-    const sid = body?.request?.sessionId;
-    if (sid != null && sid !== "") return normalizeSessionId(String(sid));
-    const m = typeof body?.requestId === "string" ? body.requestId.match(ANTIGRAVITY_CONV_RE) : null;
-    return m ? normalizeSessionId(m[1]) : null;
-}
-
 function extractClientSessionId(headers, body, scope = "") {
     // Claude Code sends the session in a header AND in metadata.user_id; the header
     // survives translation to formats that drop metadata (e.g. Responses API).
     const claude = extractClaudeCodeSession(body?.metadata?.user_id)
         || headerValue(headers, CLAUDE_CODE_SESSION_HEADER);
     if (claude) return `claude:${claude}`;
-    const antigravity = extractAntigravitySession(body);
-    if (antigravity) return `antigravity:${antigravity}`;
     for (const key of SESSION_HEADER_KEYS) {
         const v = headerValue(headers, key);
         if (v) return v;

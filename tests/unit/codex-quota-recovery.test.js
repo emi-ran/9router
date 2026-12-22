@@ -25,10 +25,6 @@ vi.mock("@/shared/constants/providers.js", async (importOriginal) => ({
   FREE_PROVIDERS: {},
   resolveProviderId: (provider) => provider,
 }));
-vi.mock("@/sse/services/antigravityQuota.js", () => ({
-  getAntigravityQuotaCache: () => new Map(),
-  getAntigravityModelQuota: () => null,
-}));
 vi.mock("@/sse/utils/logger.js", () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn() }));
 vi.mock("@/app/api/usage/[connectionId]/route.js", () => ({
   refreshAndUpdateCredentials: mocks.refreshAndUpdateCredentials,

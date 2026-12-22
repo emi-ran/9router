@@ -24,10 +24,6 @@ vi.mock("@/lib/network/connectionProxy", () => ({
   pickProxyPoolId: vi.fn(),
 }));
 vi.mock("@/shared/constants/providers.js", () => ({ FREE_PROVIDERS: {}, AI_PROVIDERS: new Proxy({}, { get: () => ({}) }), resolveProviderId: (p) => p }));
-vi.mock("@/sse/services/antigravityQuota.js", () => ({
-  getAntigravityQuotaCache: () => new Map(),
-  getAntigravityModelQuota: () => null,
-}));
 vi.mock("@/sse/services/codexQuotaRecovery.js", () => ({
   recoverCodexRateLimitLocks: mocks.recoverCodexRateLimitLocks,
 }));

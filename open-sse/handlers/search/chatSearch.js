@@ -4,7 +4,6 @@
  * minimax, perplexity.
  */
 import { PROVIDER_MEDIA } from "../../providers/index.js";
-import { ANTIGRAVITY_IDE_USER_AGENT } from "../../providers/shared.js";
 
 // Default search model + endpoint derive from registry searchViaChat (single source)
 const searchModel = (id) => PROVIDER_MEDIA[id]?.searchViaChat?.defaultModel;
@@ -37,9 +36,6 @@ function toResult(c, index, provider, retrievedAt) {
   };
 }
 
-// Antigravity search request envelope (mirrors the IDE client)
-const AG_CLIENT_NAME = "antigravity";
-const AG_SEARCH_GENERATION_CONFIG = { temperature: 1.0, maxOutputTokens: 8192 };
 const AG_CONTEXT_BEFORE = 150;
 const AG_CONTEXT_AFTER = 250;
 
@@ -97,71 +93,6 @@ const CHAT_SEARCH_CONFIG = {
         .map((w) => ({ url: w.uri || w.url, title: w.title || "" }))
         .filter((c) => c.url);
       const tokens = data?.usageMetadata?.totalTokenCount || 0;
-      return { text, citations, tokens };
-    }
-  },
-
-  antigravity: {
-    endpoint: () => searchEndpoint("antigravity"),
-    // Upstream 403s on a missing or fabricated project — surface the real cause
-    requireCredentials: (credentials) =>
-      credentials?.projectId ? null : "Antigravity account has no projectId — reconnect the account",
-    buildBody: (query, model, credentials) => ({
-      project: credentials.projectId,
-      model,
-      userAgent: AG_CLIENT_NAME,
-      requestType: "search",
-      request: {
-        contents: [{ role: "user", parts: [{ text: query }] }],
-        tools: [{ googleSearch: {} }],
-        generationConfig: AG_SEARCH_GENERATION_CONFIG
-      }
-    }),
-    buildHeaders: (token) => ({
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      "User-Agent": ANTIGRAVITY_IDE_USER_AGENT
-    }),
-    extractAnswer: (data) => {
-      // Antigravity wraps the Gemini payload in { response: {...} }
-      const response = data?.response || data;
-      const candidate = response?.candidates?.[0];
-      const parts = candidate?.content?.parts || [];
-      const text = parts.map((p) => p?.text || "").filter(Boolean).join("");
-      const grounding = candidate?.groundingMetadata || {};
-      const chunks = grounding.groundingChunks || [];
-      const supports = grounding.groundingSupports || [];
-
-      // Upstream repeats the same source across chunks — key by URL so it stays one citation.
-      // Map, not a plain object: both the index and the URL come from upstream.
-      const sources = new Map();
-      const byIndex = chunks.map((ch) => {
-        const web = ch?.web;
-        const url = web?.uri || web?.url || "";
-        if (!url) return null;
-        if (!sources.has(url)) sources.set(url, { title: web.title || "", snippets: new Set(), contexts: new Set() });
-        return sources.get(url);
-      });
-
-      // Each support ties a sentence of the answer back to the chunks that grounded it
-      for (const s of supports) {
-        const segment = s?.segment;
-        const grounded = segment?.text || "";
-        const expanded = expandSegment(text, segment) || grounded;
-        for (const idx of s?.groundingChunkIndices || []) {
-          const source = Number.isInteger(idx) ? byIndex[idx] : null;
-          if (!source) continue;
-          if (grounded) source.snippets.add(grounded);
-          if (expanded) source.contexts.add(expanded);
-        }
-      }
-
-      const citations = [...sources].map(([url, src]) => {
-        const snippet = joinPieces(src.snippets, " | ") || src.title;
-        return { url, title: src.title, snippet, content: joinPieces(src.contexts, "\n\n") || snippet };
-      });
-
-      const tokens = response?.usageMetadata?.totalTokenCount || 0;
       return { text, citations, tokens };
     }
   },

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import antigravity from "../../open-sse/providers/registry/antigravity.js";
 import codex from "../../open-sse/providers/registry/codex.js";
 import { getCapabilitiesForModel } from "../../open-sse/providers/capabilities.js";
 import { getModelUpstreamId } from "../../open-sse/config/providerModels.js";
@@ -25,13 +24,6 @@ beforeEach(() => {
 });
 
 describe("BASIC selected catalogs", () => {
-  it("registers only Antigravity's high Argon preset with upstream thinking suffix", () => {
-    expect(antigravity.models.filter((m) => m.id.includes("argon")).map((m) => m.id)).toEqual(["gemini-4-argon-high"]);
-    expect(getModelUpstreamId("ag", "gemini-4-argon-high")).toBe("gemini-4-argon-high(high)");
-    expect(getCapabilitiesForModel("antigravity", "gemini-4-argon-high")).toMatchObject({ reasoning: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 1048576 });
-    expect(getThinkingLevels("antigravity", "gemini-4-argon-high")).toEqual(["low", "medium", "high"]);
-  });
-
   it("does not advertise retired Codex chat/review/image models", () => {
     expect(codex.models.some((m) => /^gpt-5\.5(?:-|$)/.test(m.id))).toBe(false);
     expect(codex.models.some((m) => m.id === "gpt-5.6-sol-image")).toBe(true);
@@ -40,7 +32,7 @@ describe("BASIC selected catalogs", () => {
   it("keeps no-auth OpenCode visible alongside a connected OAuth provider", async () => {
     const models = await buildModelsList(["llm"]);
     expect(models.some((m) => m.id.startsWith("oc/"))).toBe(true);
-    expect(models.every((m) => /^(ag|cx|oc)\//.test(m.id))).toBe(true);
+    expect(models.every((m) => /^(cc|cx|oc)\//.test(m.id))).toBe(true);
     const ui = await (await dashboard.GET()).json();
     expect(ui.models.some((m) => m.routedModel.startsWith("oc/"))).toBe(true);
   });
@@ -73,7 +65,7 @@ describe("BASIC selected catalogs", () => {
     expect(response.status).toBe(200);
     const { data } = await response.json();
     expect(data.some((model) => model.owned_by === "oc")).toBe(true);
-    expect(data.every((model) => /^(ag|cx|oc)\//.test(model.id))).toBe(true);
+    expect(data.every((model) => /^(cc|cx|oc)\//.test(model.id))).toBe(true);
   });
 
   it.each(["oc", "opencode"])("GET honors model-level disabled controls stored under %s", async (owner) => {

@@ -43,7 +43,7 @@ describe("retained provider cards", () => {
   it("renders only retained providers, existing 40px logos and accessible compact links", () => {
     const page = fixture(vi.fn());
     const html = page.render();
-    expect(getProvidersByKind("llm").map(p => p.id)).toEqual(["antigravity", "codex", "opencode"]);
+    expect(getProvidersByKind("llm").map(p => p.id)).toEqual(["claude", "codex", "opencode"]);
     for (const provider of getProvidersByKind("llm")) {
       expect(fs.existsSync(new URL(`public${getProviderIconSrc(provider.id)}`, root))).toBe(true);
       expect(html).toContain(`href="/dashboard/providers/${provider.id}"`);
@@ -60,9 +60,9 @@ describe("retained provider cards", () => {
   });
   it("counts enabled OAuth accounts, errors, unknown and cooldowns without legacy contamination", async () => {
     const fetch = vi.fn(async () => response([
-      ...["active", "success", "unavailable"].map(testStatus => ({ provider: "antigravity", authType: "oauth", testStatus })),
-      { provider: "antigravity", authType: "oauth", testStatus: "active", isActive: false },
-      { provider: "antigravity", authType: "apikey", testStatus: "active" },
+      ...["active", "success", "unavailable"].map(testStatus => ({ provider: "claude", authType: "oauth", testStatus })),
+      { provider: "claude", authType: "oauth", testStatus: "active", isActive: false },
+      { provider: "claude", authType: "apikey", testStatus: "active" },
       { provider: "kiro", authType: "oauth", testStatus: "active" },
       { provider: "codex", authType: "oauth", testStatus: "unavailable", modelLock_x: "2999-01-01" },
       { provider: "codex", authType: "oauth", testStatus: "unknown" },

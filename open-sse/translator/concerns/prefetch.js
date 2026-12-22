@@ -7,7 +7,7 @@ import { fetchImageAsBase64, parseDataUri } from "./image.js";
 // Targets that require inline base64 images (cannot accept remote URLs).
 const TARGETS_NEED_BASE64 = new Set([
   FORMATS.GEMINI, FORMATS.GEMINI_CLI, FORMATS.VERTEX,
-  FORMATS.ANTIGRAVITY, FORMATS.OLLAMA, FORMATS.KIRO,
+  FORMATS.OLLAMA, FORMATS.KIRO,
   FORMATS.COMMANDCODE,
 ]);
 
@@ -62,9 +62,6 @@ function collectImageRefs(body, sourceFormat) {
     case FORMATS.GEMINI_CLI:
     case FORMATS.VERTEX:
       pushGemini(body.contents);
-      break;
-    case FORMATS.ANTIGRAVITY:
-      pushGemini(body?.request?.contents);
       break;
     default:
       pushOpenAI(body.messages);

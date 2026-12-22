@@ -3,7 +3,6 @@ vi.mock("@/lib/localDb", () => ({
   getProviderConnections: vi.fn(), validateApiKey: vi.fn(), updateProviderConnection: vi.fn(), getSettings: vi.fn(), getProxyPools: vi.fn(),
 }));
 vi.mock("@/lib/network/connectionProxy", () => ({ resolveConnectionProxyConfig: vi.fn().mockResolvedValue({}), pickProxyPoolId: vi.fn() }));
-vi.mock("../../src/sse/services/antigravityQuota.js", () => ({ getAntigravityQuotaCache: () => new Map() }));
 import { getProviderConnections, getSettings } from "@/lib/localDb";
 import { getProviderCredentials } from "../../src/sse/services/auth.js";
 const connection = (id, provider, enabledModels, isActive = true) => ({ id, provider, isActive, providerSpecificData: { enabledModels } });

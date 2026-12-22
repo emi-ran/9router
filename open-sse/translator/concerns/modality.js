@@ -158,9 +158,6 @@ export function stripUnsupportedModalities(body, sourceFormat, caps) {
     case FORMATS.VERTEX:
       stripGeminiParts(body.contents, caps);
       break;
-    case FORMATS.ANTIGRAVITY:
-      stripGeminiParts(body?.request?.contents, caps);
-      break;
     default:
       stripOpenAI(body, caps);
   }

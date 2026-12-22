@@ -85,7 +85,7 @@ function normalizeExpiresAt(expiresAt) {
  * @returns {boolean}
  */
 function needsProjectId(provider) {
-  return provider === "antigravity";
+  return false;
 }
 
 /**
@@ -198,7 +198,7 @@ export async function updateProviderCredentials(connectionId, newCredentials) {
  * @returns {Promise<object>} updated credentials object
  */
 export async function checkAndRefreshToken(provider, credentials, options = {}) {
-  if (!["antigravity", "codex", "opencode", "claude"].includes(provider)) {
+  if (!["codex", "opencode", "claude"].includes(provider)) {
     throw new Error(`Unsupported chat provider: ${provider}`);
   }
   let creds = { ...credentials };

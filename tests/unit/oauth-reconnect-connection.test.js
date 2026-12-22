@@ -75,7 +75,7 @@ async function seedExpired(provider, name, priority) {
 }
 
 describe("OAuth reconnect keeps the existing connection", () => {
-  it.each(["claude", "antigravity"])("refreshes the existing %s connection", async (provider) => {
+  it.each(["claude", "codex"])("refreshes the existing %s connection", async (provider) => {
     const old = await seedExpired(provider, `${provider} work`, 3);
     const before = (await db.getProviderConnections({ provider })).length;
     const res = await exchange(provider, old.id);
@@ -93,7 +93,7 @@ describe("OAuth reconnect keeps the existing connection", () => {
     expect(new Date(after.expiresAt).getTime()).toBeGreaterThan(Date.now());
   });
 
-  it.each([["claude", "antigravity"], ["antigravity", "claude"]])(
+  it.each([["claude", "codex"], ["codex", "claude"]])(
     "rejects a %s reconnect id belonging to %s", async (provider, otherProvider) => {
       const other = await seedExpired(otherProvider, "other", 1);
       const res = await exchange(provider, other.id);
@@ -102,7 +102,7 @@ describe("OAuth reconnect keeps the existing connection", () => {
     },
   );
 
-  it.each(["claude", "antigravity"])("adds a new %s connection without an id", async (provider) => {
+  it.each(["claude", "codex"])("adds a new %s connection without an id", async (provider) => {
     const before = (await db.getProviderConnections({ provider })).length;
     const res = await exchange(provider);
     expect(res.status).toBe(200);

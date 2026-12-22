@@ -250,7 +250,7 @@ function hasForeignServerToolUseId(block) {
 // 3. bare content-block objects (content: {block} instead of [{block}]) → wrapped first
 // 4. role "system" messages (mid-conversation-system beta) → only top-level system is allowed
 // 5. server_tool_use blocks carrying a foreign (non-srvtoolu_) id → rejected outright
-const MID_CONVERSATION_SYSTEM_MODEL = /^claude-(opus|fable|sonnet-5-5|haiku-5-5)/;
+const MID_CONVERSATION_SYSTEM_MODEL = /^claude-(opus|fable|sonnet-5-[56]|haiku-5-5)/;
 
 // Newer Claude models accept role:"system" turns behind the
 // mid-conversation-system beta. Keeping them preserves operator-level

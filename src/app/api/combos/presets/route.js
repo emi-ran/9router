@@ -25,7 +25,7 @@ export async function GET(request) {
     const source = parseSource(searchParams.get("source"));
     if (!source) {
       return NextResponse.json(
-        { error: "source must be 'antigravity', 'codex' or 'opencode'" },
+        { error: "source must be 'codex' or 'opencode'" },
         { status: 400 }
       );
     }
@@ -50,7 +50,7 @@ export async function POST(request) {
     const source = parseSource(body?.source);
     if (!source) {
       return NextResponse.json(
-        { error: "source must be 'antigravity', 'codex' or 'opencode'" },
+        { error: "source must be 'codex' or 'opencode'" },
         { status: 400 }
       );
     }

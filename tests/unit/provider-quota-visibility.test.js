@@ -10,68 +10,46 @@ import {
 describe("provider quota visibility", () => {
   const data = {
     quotas: {
-      "gemini-pro-agent": {
-        displayName: "Gemini 3.1 Pro (High)",
-        used: 200,
-        total: 1000,
-        resetAt: "2026-07-04T00:00:00Z",
-        remainingPercentage: 80,
-      },
-      "claude-opus-4-6-thinking": {
-        displayName: "Claude Opus 4.6 (Thinking)",
-        used: 100,
-        total: 1000,
-        resetAt: "2026-07-04T00:00:00Z",
-        remainingPercentage: 90,
-      },
+      "session (5h)": { used: 20, total: 100, resetAt: "2026-07-04T00:00:00Z" },
+      "weekly (7d)": { used: 10, total: 100, resetAt: "2026-07-10T00:00:00Z" },
     },
   };
 
-  it("groups Antigravity model quotas into Gemini and Claude families", () => {
-    const quotas = parseQuotaData("antigravity", data);
-    expect(quotas.map((q) => q.modelKey)).toEqual([
-      "gemini",
-      "claude",
-    ]);
-    expect(quotas[0].name).toBe("Gemini (Flash / Pro)");
-    expect(quotas[1].name).toBe("Claude (Sonnet / Opus)");
-  });
-
   it("shows all quotas by default and hides configured provider rows", () => {
-    const quotas = parseQuotaData("antigravity", data);
-    expect(filterQuotasByVisibility("antigravity", quotas, {})).toHaveLength(2);
+    const quotas = parseQuotaData("claude", data);
+    expect(filterQuotasByVisibility("claude", quotas, {})).toHaveLength(2);
 
     const visibility = {
-      antigravity: { hidden: ["claude"] },
+      claude: { hidden: ["weekly (7d)"] },
     };
-    const visible = filterQuotasByVisibility("antigravity", quotas, visibility);
-    const hidden = getHiddenQuotaRows("antigravity", quotas, visibility);
+    const visible = filterQuotasByVisibility("claude", quotas, visibility);
+    const hidden = getHiddenQuotaRows("claude", quotas, visibility);
 
-    expect(visible.map((q) => q.modelKey)).toEqual(["gemini"]);
-    expect(hidden.map((q) => q.modelKey)).toEqual(["claude"]);
+    expect(visible.map((q) => q.name)).toEqual(["session (5h)"]);
+    expect(hidden.map((q) => q.name)).toEqual(["weekly (7d)"]);
   });
 
-  it("trims stale or obsolete model keys", () => {
-    const quotas = parseQuotaData("antigravity", data);
-    const trimmed = trimHiddenQuotaKeys(["claude", "stale-model-xyz", "gemini-3.8-flash-low"], quotas);
-    expect(trimmed).toEqual(["claude"]);
+  it("trims stale or obsolete quota keys", () => {
+    const quotas = parseQuotaData("claude", data);
+    const trimmed = trimHiddenQuotaKeys(["weekly (7d)", "stale-model-xyz"], quotas);
+    expect(trimmed).toEqual(["weekly (7d)"]);
 
     const visibility = {
-      antigravity: { hidden: ["claude", "stale-model-xyz"] },
+      claude: { hidden: ["weekly (7d)", "stale-model-xyz"] },
     };
-    const visible = filterQuotasByVisibility("antigravity", quotas, visibility);
-    const hidden = getHiddenQuotaRows("antigravity", quotas, visibility);
+    const visible = filterQuotasByVisibility("claude", quotas, visibility);
+    const hidden = getHiddenQuotaRows("claude", quotas, visibility);
 
-    expect(visible.map((q) => q.modelKey)).toEqual(["gemini"]);
-    expect(hidden.map((q) => q.modelKey)).toEqual(["claude"]);
+    expect(visible.map((q) => q.name)).toEqual(["session (5h)"]);
+    expect(hidden.map((q) => q.name)).toEqual(["weekly (7d)"]);
   });
 
   it("does not apply one provider hidden list to another provider", () => {
-    const quotas = parseQuotaData("antigravity", data);
+    const quotas = parseQuotaData("claude", data);
     const visibility = {
-      codex: { hidden: ["gemini"] },
+      codex: { hidden: ["session (5h)"] },
     };
-    expect(filterQuotasByVisibility("antigravity", quotas, visibility)).toHaveLength(2);
+    expect(filterQuotasByVisibility("claude", quotas, visibility)).toHaveLength(2);
   });
 
   it("prefers live Codex plan over stored connection plan", () => {

@@ -7,7 +7,6 @@ import {
 } from "../../open-sse/providers/shared.js";
 import { DEFAULT_MAX_TOKENS, DEFAULT_MIN_TOKENS } from "../../open-sse/config/runtimeConfig.js";
 import opencode from "../../open-sse/providers/registry/opencode.js";
-import antigravity from "../../open-sse/providers/registry/antigravity.js";
 import { OpenCodeExecutor } from "../../open-sse/executors/opencode.js";
 
 describe("compat base URLs / version", () => {
@@ -32,15 +31,6 @@ describe("default token limits", () => {
 describe("provider baseUrl const (full path, no trailing slash)", () => {
   it("opencode no trailing slash", () => {
     expect(opencode.transport.baseUrl).toBe("https://opencode.ai");
-  });
-});
-
-describe("antigravity retry (basic policy: 429=3, 503=3)", () => {
-  it("429 attempts = 3", () => {
-    expect(antigravity.transport.retry["429"].attempts).toBe(3);
-  });
-  it("503 attempts = 3", () => {
-    expect(antigravity.transport.retry["503"].attempts).toBe(3);
   });
 });
 

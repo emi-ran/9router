@@ -38,7 +38,7 @@ async function saveOAuthConnection(provider, data, reconnectConnectionId) {
 export async function GET(request, { params }) {
   try {
     const { provider, action } = await params;
-    if (!["codex", "antigravity", "claude"].includes(provider)) return NextResponse.json({ error: "Unsupported OAuth provider" }, { status: 400 });
+    if (!["codex", "claude"].includes(provider)) return NextResponse.json({ error: "Unsupported OAuth provider" }, { status: 400 });
     const { searchParams } = new URL(request.url);
 
     if (action === "authorize") {
@@ -122,7 +122,7 @@ export async function GET(request, { params }) {
 export async function POST(request, { params }) {
   try {
     const { provider, action } = await params;
-    if (!["codex", "antigravity", "claude"].includes(provider)) return NextResponse.json({ error: "Unsupported OAuth provider" }, { status: 400 });
+    if (!["codex", "claude"].includes(provider)) return NextResponse.json({ error: "Unsupported OAuth provider" }, { status: 400 });
     let body;
     try {
       body = await request.json();

@@ -1,5 +1,4 @@
 import { platform, arch } from "os";
-import { ANTIGRAVITY_OAUTH_CLIENT } from "open-sse/providers/shared.js";
 import { PROVIDER_OAUTH } from "open-sse/providers/index.js";
 
 function getOAuthPlatformEnum() {
@@ -15,16 +14,10 @@ export const CLAUDE_CONFIG = { ...PROVIDER_OAUTH["claude"] };
 
 export const CODEX_CONFIG = { ...PROVIDER_OAUTH["codex"] };
 
-export const ANTIGRAVITY_CONFIG = {
-  ...ANTIGRAVITY_OAUTH_CLIENT,
-  ...PROVIDER_OAUTH["antigravity"],
-  loadCodeAssistClientMetadata: JSON.stringify({ ideType: 9, platform: getOAuthPlatformEnum(), pluginType: 2 }),
-};
-
 export function getOAuthClientMetadata() {
   return { ideType: 9, platform: getOAuthPlatformEnum(), pluginType: 2 };
 }
 
 export const OAUTH_TIMEOUT = 300000;
 
-export const PROVIDERS = { CODEX: "codex", ANTIGRAVITY: "antigravity" };
+export const PROVIDERS = { CODEX: "codex" };

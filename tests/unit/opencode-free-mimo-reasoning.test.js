@@ -17,7 +17,7 @@ import { FORMATS } from "../../open-sse/translator/formats.js";
 import { OpenCodeExecutor } from "../../open-sse/executors/opencode.js";
 import { createPassthroughStreamWithLogger } from "../../open-sse/utils/stream.js";
 import { parseSSEToOpenAIResponse } from "../../open-sse/handlers/chatCore/sseToJsonHandler.js";
-import { openaiToAntigravityResponse } from "../../open-sse/translator/response/openai-to-antigravity.js";
+import { openaiToGeminiResponse } from "../../open-sse/translator/response/openai-to-gemini.js";
 import "../translator/registerAll.js";
 import { translateRequest } from "../../open-sse/translator/index.js";
 
@@ -177,7 +177,7 @@ describe("OpenCode free reasoning aliases reach OpenAI-shaped clients", () => {
   });
 
   it("surfaces alias reasoning to antigravity-format clients", () => {
-    const out = openaiToAntigravityResponse(aliasDelta, {});
+    const out = openaiToGeminiResponse(aliasDelta, {});
     expect(out.response.candidates[0].content.parts).toEqual([{ thought: true, text: "17*23 = 391" }]);
   });
 

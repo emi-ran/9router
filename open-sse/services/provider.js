@@ -19,11 +19,6 @@ export function detectFormat(body) {
     return "openai-responses";
   }
 
-  // Antigravity format: Gemini wrapped in body.request
-  if (body.request?.contents && body.userAgent === "antigravity") {
-    return "antigravity";
-  }
-
   // Gemini format: has contents array
   if (body.contents && Array.isArray(body.contents)) {
     return "gemini";
@@ -93,7 +88,7 @@ export function detectFormat(body) {
 
 // Get provider config (internal — no external runtime consumer)
 function getProviderConfig(provider, credentials = null) {
-  if (!["antigravity", "codex", "opencode", "claude"].includes(provider) || !PROVIDERS[provider]) {
+  if (!["codex", "opencode", "claude"].includes(provider) || !PROVIDERS[provider]) {
     throw new Error(`Unsupported chat provider: ${provider}`);
   }
   return PROVIDERS[provider];

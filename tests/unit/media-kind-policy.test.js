@@ -3,9 +3,9 @@ import { AI_PROVIDERS, MEDIA_PROVIDER_KINDS, getProvidersByKind } from "../../sr
 import { isServiceKindAllowed } from "../../src/mine/providers/mediaKinds.js";
 
 describe("fork media kind policy", () => {
-  it("text-to-image lists only codex and antigravity", () => {
+  it("text-to-image lists only codex", () => {
     const ids = getProvidersByKind("image").map((p) => p.id);
-    expect(ids.sort()).toEqual(["antigravity", "codex"]);
+    expect(ids.sort()).toEqual(["codex"]);
   });
   it("web search and fetch keep exactly the four providers", () => {
     expect(getProvidersByKind("webSearch").map((p) => p.id).sort())
@@ -20,10 +20,10 @@ describe("fork media kind policy", () => {
     expect(isServiceKindAllowed("openai", "imageToText")).toBe(false);
   });
   it("other kinds of shared providers stay intact", () => {
-    expect(AI_PROVIDERS.antigravity.serviceKinds.sort()).toEqual(["image", "llm"]);
+    expect(AI_PROVIDERS.antigravity).toBeUndefined();
     expect(AI_PROVIDERS.gemini.serviceKinds).toEqual([]);
     expect(AI_PROVIDERS.openai.serviceKinds).toEqual([]);
     const chat = getProvidersByKind("llm").map((p) => p.id);
-    expect(chat).toEqual(expect.arrayContaining(["antigravity", "codex", "opencode"]));
+    expect(chat).toEqual(expect.arrayContaining(["codex", "opencode"]));
   });
 });

@@ -11,7 +11,6 @@ const PROVIDER_ALIAS_ORDER = [
 // Alias to display name mapping
 const PROVIDER_ALIAS_NAMES = {
   cc: "Claude Code",
-  ag: "Antigravity",
   cx: "OpenAI Codex",
   if: "iFlow AI",
   qw: "Qwen Code",
@@ -34,7 +33,6 @@ const PROVIDER_ID_TO_ALIAS = {
   codex: "cx",
   "gemini-cli": "gc",
   github: "gh",
-  antigravity: "ag",
   iflow: "if",
   qwen: "qw",
   kiro: "kr",

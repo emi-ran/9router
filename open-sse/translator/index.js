@@ -8,9 +8,11 @@ import { normalizeThinkingConfig } from "../services/provider.js";
 import { applyThinking, captureThinking } from "./concerns/thinkingUnified.js";
 import { captureSessionId } from "../utils/sessionManager.js";
 import { ensureStreamToolCallIds } from "../utils/streamHelpers.js";
-import { AntigravityExecutor } from "../executors/antigravity.js";
 import { PROVIDERS } from "../providers/index.js";
+import opencode from "../providers/registry/opencode.js";
+import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { ROLE, GEMINI_ROLE } from "./schema/roles.js";
+import { RESPONSES_NAMESPACES } from "./schema/blocks.js";
 
 // Registry for translators. Lazy-init guards against circular-import order:
 // translator modules call register() (side-effect) before this module's body runs.
@@ -98,6 +100,9 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
   // Expose to downstream translators (gemini-cli/antigravity envelopes) that run after envelope is stripped
   if (credentials) credentials._clientSessionId = clientSessionId;
 
+  const modelMaxOutput = getCapabilitiesForModel(provider, model).maxOutput || undefined;
+
+  let responsesTools;
   // If same format, skip translation steps
   if (sourceFormat !== targetFormat) {
     // Direct route: if a translator is registered for this exact source:target
@@ -105,13 +110,16 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
     // pairs like claude:kiro (avoids the claude->openai->kiro double-hop).
     const directFn = requestRegistry.get(`${sourceFormat}:${targetFormat}`);
     if (directFn) {
-      result = directFn(model, result, stream, credentials);
+      result = directFn(model, result, stream, credentials, { modelMaxOutput });
+      if (!result) return null;
     } else {
       // Step 1: source -> openai (if source is not openai)
       if (sourceFormat !== FORMATS.OPENAI) {
         const toOpenAI = requestRegistry.get(`${sourceFormat}:${FORMATS.OPENAI}`);
         if (toOpenAI) {
-          result = toOpenAI(model, result, stream, credentials);
+          result = toOpenAI(model, result, stream, credentials, { modelMaxOutput });
+          if (!result) return null;
+          if (sourceFormat === FORMATS.OPENAI_RESPONSES) responsesTools = result;
           // Log OpenAI intermediate format
           reqLogger?.logOpenAIRequest?.(result);
         }
@@ -166,15 +174,12 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
     }
   }
 
-  // Antigravity cloaking disabled
-  // if (provider === FORMATS.ANTIGRAVITY && body.userAgent !== FORMATS.ANTIGRAVITY) {
-  //   const { cloakedBody, toolNameMap } = AntigravityExecutor.cloakTools(result);
-  //   result = cloakedBody;
-  //   if (toolNameMap?.size > 0) {
-  //     result._toolNameMap = toolNameMap;
-  //   }
-  // }
-
+  // Keep Responses metadata through provider renames without replacing their aliases.
+  if (result && responsesTools) {
+    const namespaces = responsesTools._toolNameMap?.get(RESPONSES_NAMESPACES);
+    if (namespaces) (result._toolNameMap ??= new Map()).set(RESPONSES_NAMESPACES, namespaces);
+    if (responsesTools._customToolNames) result._customToolNames = responsesTools._customToolNames;
+  }
   return result;
 }
 
@@ -196,6 +201,12 @@ export function translateResponse(targetFormat, sourceFormat, chunk, state) {
     return [restoreToolNames(decloakStreamChunk(chunk, state?.toolNameMap), state?.toolNameMap)];
   }
 
+  // Restore OpenCode names once, before custom tool detection and argument validation.
+  let outputNameMap = state?.toolNameMap;
+  if (state?.provider === opencode.id && outputNameMap?.size) {
+    chunk = restoreToolNames(chunk, outputNameMap);
+    outputNameMap = null;
+  }
   let results = [chunk];
   let openaiResults = null; // Store OpenAI intermediate results
 
@@ -207,7 +218,7 @@ export function translateResponse(targetFormat, sourceFormat, chunk, state) {
   if (directFn) {
     const converted = directFn(chunk, state);
     const directResults = converted ? (Array.isArray(converted) ? converted : [converted]) : [];
-    return restoreToolNames(directResults, state?.toolNameMap);
+    return restoreToolNames(directResults, outputNameMap);
   }
 
   // Step 1: target -> openai (if target is not openai)
@@ -238,7 +249,7 @@ export function translateResponse(targetFormat, sourceFormat, chunk, state) {
     }
   }
 
-  results = restoreToolNames(results, state?.toolNameMap);
+  results = restoreToolNames(results, outputNameMap);
 
   // Attach OpenAI intermediate results for logging
   if (openaiResults && sourceFormat !== FORMATS.OPENAI && targetFormat !== FORMATS.OPENAI) {
@@ -322,10 +333,9 @@ import "./request/openai-to-claude.js";
 import "./request/gemini-to-openai.js";
 import "./request/openai-to-gemini.js";
 import "./request/openai-to-vertex.js";
-import "./request/antigravity-to-openai.js";
 import "./request/openai-responses.js";
 import "./response/claude-to-openai.js";
 import "./response/openai-to-claude.js";
 import "./response/gemini-to-openai.js";
-import "./response/openai-to-antigravity.js";
-import "./response/openai-responses.js";
+import "./response/openai-to-gemini.js";
+export { responsesToolCalls } from "./response/openai-responses.js";

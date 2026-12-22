@@ -4,7 +4,7 @@ Launcher starts packaged dashboard/API server, default port `20128`.
 Build distribution with `npm run cli:pack` from repository root.
 Packaged server must come from this fork, not upstream 40-provider artifacts.
 
-Chat supports Antigravity, Codex and OpenCode Free. Image and Search remain.
+Chat supports Codex and OpenCode Free. Image and Search remain.
 Configure API clients manually using dashboard Endpoint & Key and model aliases
 `ag/`, `cx/`, `oc/`. `9router connect` and `9router xai video` are unavailable.
 

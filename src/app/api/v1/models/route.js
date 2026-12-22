@@ -10,7 +10,7 @@ import { eventModelAllowed, getApiKeyPolicy } from "@/lib/auth/eventApiKey.js";
 import { extractApiKey } from "@/sse/services/auth.js";
 import { getImageAdapter } from "open-sse/handlers/imageProviders/index.js";
 
-const CHAT_PROVIDERS = new Set(["antigravity", "codex", "opencode", "claude"]);
+const CHAT_PROVIDERS = new Set(["codex", "opencode", "claude"]);
 const aliasToId = { ...Object.fromEntries(Object.entries(PROVIDER_ID_TO_ALIAS).map(([id, alias]) => [alias, id])), ...ALIAS_TO_ID };
 const providerId = (alias) => aliasToId[alias] || alias;
 // Drop a trailing thinking-level override such as "(max)" from a combo seat model id; it is not part of the capability key.

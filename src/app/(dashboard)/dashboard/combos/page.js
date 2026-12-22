@@ -391,17 +391,6 @@ export default function CombosPage() {
             >
               Codex Default
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="smart_toy"
-              loading={presetLoading === "antigravity"}
-              disabled={!!presetLoading}
-              onClick={() => handleGeneratePresets("antigravity")}
-              className="w-full whitespace-nowrap"
-            >
-              Antigravity Default
-            </Button>
             <Button variant="secondary" size="sm" loading={presetLoading === "opencode"} disabled={!!presetLoading} onClick={() => handleGeneratePresets("opencode")}>OpenCode Free Default</Button>
           </div>
         </div>

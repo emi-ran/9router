@@ -3,11 +3,11 @@ import { FORMATS } from "../formats.js";
 import { GEMINI_ROLE, OPENAI_FINISH, GEMINI_FINISH } from "../schema/index.js";
 import { extractReasoningText } from "../concerns/reasoning.js";
 
-// Convert OpenAI SSE chunk to Antigravity SSE format
-// Real Antigravity format:
+// Convert OpenAI SSE chunk to Gemini / Cloud Code envelope SSE format
+// Format:
 //   data: {"response":{"candidates":[{"content":{"role":"model","parts":[...]}, "finishReason":"STOP"}], "usageMetadata":{...}, "modelVersion":"...", "responseId":"..."}}
-// Tool calls: OpenAI sends incremental args across chunks → accumulate and emit ONCE at finish
-export function openaiToAntigravityResponse(chunk, state) {
+// Tool calls: OpenAI sends incremental args across chunks -> accumulate and emit ONCE at finish
+export function openaiToGeminiResponse(chunk, state) {
   if (!chunk) return null;
 
   const choice = chunk.choices?.[0];
@@ -28,10 +28,9 @@ export function openaiToAntigravityResponse(chunk, state) {
 
   const parts = [];
 
-  // Thinking/reasoning → thought part (reasoning_content, plus the vendor
+  // Thinking/reasoning -> thought part (reasoning_content, plus the vendor
   // aliases `reasoning` / `reasoning_details[]` some lanes — OpenCode Free's
-  // MiMo route — stream instead; same extraction the Claude/Responses
-  // translators use, so an alias-only chunk is not dropped as empty)
+  // MiMo route — stream instead)
   const reasoningText = extractReasoningText(delta);
   if (reasoningText) {
     parts.push({ thought: true, text: reasoningText });
@@ -65,7 +64,6 @@ export function openaiToAntigravityResponse(chunk, state) {
       const accum = state._toolCallAccum[idx];
       let args = {};
       try { args = JSON.parse(accum.arguments); } catch { /* empty */ }
-      // Restore original tool name if it was prefixed during cloaking
       const originalName = state.toolNameMap?.get(accum.name) || accum.name;
       parts.push({
         functionCall: {
@@ -124,5 +122,5 @@ export function openaiToAntigravityResponse(chunk, state) {
   return { response };
 }
 
-// Register
-register(FORMATS.OPENAI, FORMATS.ANTIGRAVITY, null, openaiToAntigravityResponse);
+// Register for Gemini CLI / Cloud Code envelope responses
+register(FORMATS.OPENAI, FORMATS.GEMINI_CLI, null, openaiToGeminiResponse);

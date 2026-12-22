@@ -116,7 +116,7 @@ async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutpu
       return errorResponse(lastStatus || HTTP_STATUS.SERVICE_UNAVAILABLE, lastError || "All accounts unavailable");
     }
 
-    const refreshedCredentials = ["antigravity", "codex"].includes(provider) ? await checkAndRefreshToken(provider, credentials) : credentials;
+    const refreshedCredentials = provider === "codex" ? await checkAndRefreshToken(provider, credentials) : credentials;
 
     // Skip accounts the adapter knows cannot generate images (e.g. ChatGPT Free on codex)
     // without locking them: they stay usable for chat.

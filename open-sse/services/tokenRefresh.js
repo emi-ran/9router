@@ -1,6 +1,6 @@
 import { PROVIDERS } from "../config/providers.js";
 import { REFRESH_LEAD_MS } from "../config/appConstants.js";
-import { refreshGoogleToken, refreshCodexToken, refreshClaudeToken } from "./tokenRefresh/providers.js";
+import { refreshCodexToken, refreshClaudeToken } from "./tokenRefresh/providers.js";
 export { refreshGoogleToken, refreshCodexToken, classifyOAuthRefreshError } from "./tokenRefresh/providers.js";
 
 export const TOKEN_EXPIRY_BUFFER_MS = 5 * 60 * 1000;
@@ -68,9 +68,6 @@ export async function refreshTokenByProvider(provider, credentials, log, proxyOp
   if (!credentials?.refreshToken || typeof credentials.refreshToken !== "string") return null;
   if (provider === "claude") return refreshClaudeToken(credentials.refreshToken, log, proxyOptions);
   if (provider === "codex") return refreshCodexToken(credentials.refreshToken, log);
-  if (provider === "antigravity") {
-    return refreshGoogleToken(credentials.refreshToken, PROVIDERS.antigravity.clientId, PROVIDERS.antigravity.clientSecret, log);
-  }
   return null;
 }
 
@@ -79,7 +76,5 @@ export function formatProviderCredentials(provider, credentials, log) {
     log?.warn?.("TOKEN_REFRESH", `Unsupported provider: ${provider}`);
     return null;
   }
-  return provider === "antigravity"
-    ? { accessToken: credentials.accessToken, refreshToken: credentials.refreshToken, projectId: credentials.projectId }
-    : { apiKey: credentials.apiKey, accessToken: credentials.accessToken, refreshToken: credentials.refreshToken };
+  return { apiKey: credentials.apiKey, accessToken: credentials.accessToken, refreshToken: credentials.refreshToken };
 }

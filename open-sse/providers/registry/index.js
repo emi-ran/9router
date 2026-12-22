@@ -1,6 +1,5 @@
 // Auto-generated: static imports for all registry entries
 import p0 from "./anthropic.js";
-import p1 from "./antigravity.js";
 import p2 from "./black-forest-labs.js";
 import p3 from "./brave-search.js";
 import p4 from "./cloudflare-ai.js";
@@ -48,7 +47,6 @@ import claude from "./claude.js";
 export default [
   claude,
   p0,
-  p1,
   p2,
   p3,
   p4,

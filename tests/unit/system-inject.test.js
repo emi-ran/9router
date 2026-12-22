@@ -242,7 +242,7 @@ describe("system-inject gemini", () => {
   });
   it("handles Antigravity wrapper request.systemInstruction", () => {
     const body = { request: { systemInstruction: { parts: [{ text: "base" }] } } };
-    injectSystemPrompt(body, FORMATS.ANTIGRAVITY, P1);
+    injectSystemPrompt(body, FORMATS.GEMINI_CLI, P1);
     expect(body.request.systemInstruction.parts[1].text).toBe(P1);
   });
   it("exact idempotency for gemini", () => {

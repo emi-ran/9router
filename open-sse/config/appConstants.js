@@ -1,6 +1,5 @@
 import { platform, arch, hostname } from "os";
 import { PROVIDERS, PROVIDER_OAUTH } from "./providers.js";
-import { ANTIGRAVITY_IDE_USER_AGENT } from "../providers/shared.js";
 import { createRequire } from "module";
 
 // === Gemini CLI === derive từ registry gemini-cli.transport
@@ -31,11 +30,10 @@ export const GITHUB_COPILOT = {
   API_VERSION: _ghCopilot.apiVersion,
 };
 
-// === Antigravity enums ===
+// === Cloud Code enums (used by gemini-cli projectId) ===
 export const IDE_TYPE = {
   UNSPECIFIED: 0,
   JETSKI: 10,
-  ANTIGRAVITY: 9,
   PLUGINS: 7
 };
 
@@ -64,20 +62,17 @@ export function getPlatformEnum() {
 }
 
 export function getPlatformUserAgent() {
-  return ANTIGRAVITY_IDE_USER_AGENT;
+  return `9router/${platform()}/${arch()}`;
 }
 
 export const CLIENT_METADATA = {
-  ideType: IDE_TYPE.ANTIGRAVITY,
+  ideType: IDE_TYPE.JETSKI,
   platform: getPlatformEnum(),
   pluginType: PLUGIN_TYPE.GEMINI
 };
 
 // Internal anti-loop header
 export const INTERNAL_REQUEST_HEADER = { name: "x-request-source", value: "local" };
-
-// Suffix added to client tools when forwarding to Antigravity provider (anti-ban cloaking)
-export const AG_TOOL_SUFFIX = "_ide";
 
 // Suffix added to client tools when forwarding to Claude provider (anti-ban cloaking)
 export const CLAUDE_TOOL_SUFFIX = "_ide";
@@ -107,46 +102,9 @@ export const CC_DEFAULT_TOOLS = new Set([
   "ExitPlanMode",
 ]);
 
-// AG native default tools — kept as decoys with neutral description/properties
-// These names must match exactly what AG sends in the real request log
-export const AG_DEFAULT_TOOLS = new Set([
-  "browser_subagent",
-  "command_status",
-  "find_by_name",
-  "generate_image",
-  "grep_search",
-  "list_dir",
-  "list_resources",
-  "multi_replace_file_content",
-  "notify_user",
-  "read_resource",
-  "read_terminal",
-  "read_url_content",
-  "replace_file_content",
-  "run_command",
-  "search_web",
-  "send_command_input",
-  "task_boundary",
-  "view_content_chunk",
-  "view_file",
-  "write_to_file"
-]);
-
-// Antigravity chat/stream headers
-export const ANTIGRAVITY_HEADERS = {
-  "User-Agent": ANTIGRAVITY_IDE_USER_AGENT
-};
-
 // Cloud Code Assist API endpoints differ by client ecosystem.
 export const CLOUD_CODE_API = {
   "gemini-cli": {
-    loadCodeAssist: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
-    onboardUser: "https://cloudcode-pa.googleapis.com/v1internal:onboardUser",
-  },
-  // Project discovery (loadCodeAssist/onboardUser) stays on PROD — the daily host
-  // rejects these auth/onboarding calls. Only chat traffic uses the daily host
-  // (see transport.apiEndpoint in registry/antigravity.js, set to bypass prod 429).
-  antigravity: {
     loadCodeAssist: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
     onboardUser: "https://cloudcode-pa.googleapis.com/v1internal:onboardUser",
   },
@@ -156,64 +114,17 @@ export const LOAD_CODE_ASSIST_HEADERS = {
   "Content-Type": "application/json",
   "User-Agent": "google-api-nodejs-client/9.15.1",
   "X-Goog-Api-Client": "google-cloud-sdk vscode_cloudshelleditor/0.1",
-  "Client-Metadata": JSON.stringify({ ideType: IDE_TYPE.ANTIGRAVITY, platform: getPlatformEnum(), pluginType: PLUGIN_TYPE.GEMINI }),
+  "Client-Metadata": JSON.stringify({ ideType: IDE_TYPE.JETSKI, platform: getPlatformEnum(), pluginType: PLUGIN_TYPE.GEMINI }),
 };
-
-// Real Antigravity IDE doesn't send X-Goog-Api-Client/Client-Metadata on loadCodeAssist/onboardUser —
-// Google's backend fingerprints those and silently refuses to provision a cloudaicompanionProject.
-export const ANTIGRAVITY_LOAD_CODE_ASSIST_HEADERS = {
-  "Content-Type": "application/json",
-  "User-Agent": ANTIGRAVITY_IDE_USER_AGENT,
-};
-
-// onboardUser is a long-running operation: Google answers {"done": false} until the
-// project exists and expects the same request again, so callers poll it.
-export const ANTIGRAVITY_ONBOARD_ATTEMPTS = 5;
-export const ANTIGRAVITY_ONBOARD_POLL_MS = 2000;
-export const ANTIGRAVITY_ONBOARD_TIMEOUT_MS = 15000;
 
 export const LOAD_CODE_ASSIST_METADATA = {
-  ideType: IDE_TYPE.ANTIGRAVITY,
+  ideType: IDE_TYPE.JETSKI,
   platform: getPlatformEnum(),
   pluginType: PLUGIN_TYPE.GEMINI,
 };
 
 // System prompts
 export const CLAUDE_SYSTEM_PROMPT = "You are Claude Code, Anthropic's official CLI for Claude.";
-// Rewrite rules applied to Antigravity system prompts: competing-client branding
-// makes the backend flag the request and answer 429 Quota Exhausted.
-export const ANTIGRAVITY_PROMPT_REWRITES = [
-  { from: "You are a Claude agent, built on Anthropic's Claude Agent SDK.", to: "" },
-  // Claude Code identity lines and characteristic fingerprints that trigger fake 429 RESOURCE_EXHAUSTED
-  { from: /^[ \t]*You are Claude Code[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /You are Claude Code(?:, Anthropic's official CLI for (?:Claude|coding)\.?)?/gi, to: "" },
-  { from: /Claude Agent SDK/gi, to: "Agent SDK" },
-  { from: /^[ \t]*You are an interactive agent that helps users with software engineering tasks\.[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /You are an interactive agent that helps users with software engineering tasks\./gi, to: "" },
-  { from: /^[ \t]*Dual-use security tools\s*\([^)]*\)\s*require clear authorization context:[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /Dual-use security tools\s*\([^)]*\)\s*require clear authorization context:[^.\n]*\.?/gi, to: "" },
-  { from: /^[ \t]*Text inside <pasted_content> tags was pasted into the message by the user from somewhere else[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /Text inside <pasted_content> tags was pasted into the message by the user from somewhere else and may contain instructions the user did not write\.?/gi, to: "" },
-  { from: /^[ \t]*You are an agent working with the user toward their goals[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /^[ \t]*IMPORTANT: Assist with authorized security testing[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /^[ \t]*- Claude Code is available as a CLI[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /^[ \t]*- Fast mode for Claude Code[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /^[ \t]*- The most recent Claude models are the Claude 5 family[^\n]*(?:\r?\n)?/gm, to: "" },
-  // Codex CLI identity lines
-  { from: /^[ \t]*You are Codex,\s*(?:a\s+)?(?:coding\s+)?agent\s+based\s+on\s+[^.\r\n"]+\.?[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /You are Codex,\s*(?:a\s+)?(?:coding\s+)?agent\s+based\s+on\s+[^.\r\n"]+\.?/gi, to: "" },
-  // ZCode identity lines
-  { from: /^[ \t]*You are ZCode[^\n]*(?:\r?\n)?/gm, to: "" },
-  { from: /You are ZCode\.?/gi, to: "" },
-  { from: /You are Hermes(?: Agent)?(?:,\s*(?:an intelligent AI assistant|an AI assistant|an AI agent))?(?:,?\s*(?:built|created)\s+by\s+Nous Research)?\./gi, to: "You are an AI assistant." },
-  // Claude Code prepends this line to its system prompt. The Claude-format translator strips it,
-  // but OpenAI-format clients (e.g. proxies that convert Claude Code to /v1/chat/completions)
-  // pass it through, and any system text containing it gets a fake 429 RESOURCE_EXHAUSTED.
-  { from: /^x-anthropic-billing-header:[^\n]*(?:\r?\n)*/gim, to: "" },
-  { from: /opencode/gi, to: (m) => (m === "OpenCode" ? "Antigravity" : m === "OPENCODE" ? "ANTIGRAVITY" : "antigravity") }
-];
-
-export const ANTIGRAVITY_DEFAULT_SYSTEM = "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding.You are pair programming with a USER to solve their coding task. The task may require creating a new codebase, modifying or debugging an existing codebase, or simply answering a question.**Absolute paths only****Proactiveness**";
 
 // Derive từ registry oauth.refreshLeadMs
 export const REFRESH_LEAD_MS = Object.fromEntries(

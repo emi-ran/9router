@@ -10,34 +10,34 @@ import { getDisabledModels } from "@/lib/disabledModelsDb";
 import { getComboModels } from "../../src/sse/services/model.js";
 
 const account = (provider, enabledModels, isActive = true) => ({ provider, isActive, providerSpecificData: { enabledModels } });
-const catalog = { ag: [{ id: "sonnet" }, { id: "haiku" }, { id: "image", kind: "image" }], cx: [{ id: "gpt" }], oc: [{ id: "free" }] };
+const catalog = { cc: [{ id: "sonnet" }, { id: "haiku" }, { id: "image", kind: "image" }], cx: [{ id: "gpt" }], oc: [{ id: "free" }] };
 
 describe("retained provider wildcard expansion", () => {
   it("expands IDs and aliases in order, preserving explicit and nested seats", () => {
-    expect(expandProviderWildcards(["nested", "ag/*", "antigravity/*", "codex/*", "oc/*", "ag/haiku"], {
-      catalog, connections: [account("antigravity"), account("codex")],
-    })).toEqual(["nested", "ag/sonnet", "ag/haiku", "cx/gpt", "oc/free", "ag/haiku"]);
+    expect(expandProviderWildcards(["nested", "cc/*", "claude/*", "codex/*", "oc/*", "cc/haiku"], {
+      catalog, connections: [account("claude"), account("codex")],
+    })).toEqual(["nested", "cc/sonnet", "cc/haiku", "cx/gpt", "oc/free", "cc/haiku"]);
   });
   it("fails closed for retired providers, malformed globs and non-chat custom models", () => {
-    expect(expandProviderWildcards(["openai/*", "*/sonnet", "ag/son*", "oc/*"], {
+    expect(expandProviderWildcards(["openai/*", "antigravity/*", "*/sonnet", "cc/son*", "oc/*"], {
       catalog, customModels: [{ providerAlias: "oc", id: "custom" }, { providerAlias: "oc", id: "embed", type: "embedding" }],
     })).toEqual(["oc/free", "oc/custom"]);
   });
   it("applies disabled model IDs under either provider key and active account unions", () => {
-    expect(expandProviderWildcards(["ag/*"], { catalog, disabled: { antigravity: ["haiku"] }, connections: [account("antigravity", ["ag/sonnet"])] })).toEqual(["ag/sonnet"]);
-    expect(expandProviderWildcards(["ag/*"], { catalog, disabled: { ag: ["sonnet"] }, connections: [account("antigravity", ["sonnet"]), account("antigravity", ["haiku"])] })).toEqual(["ag/haiku"]);
+    expect(expandProviderWildcards(["cc/*"], { catalog, disabled: { claude: ["haiku"] }, connections: [account("claude", ["cc/sonnet"])] })).toEqual(["cc/sonnet"]);
+    expect(expandProviderWildcards(["cc/*"], { catalog, disabled: { cc: ["sonnet"] }, connections: [account("claude", ["sonnet"]), account("claude", ["haiku"])] })).toEqual(["cc/haiku"]);
   });
   it("does not reactivate inactive or missing authenticated providers or disabled no-auth", () => {
-    expect(expandProviderWildcards(["ag/*", "cx/*", "oc/*"], { catalog, connections: [account("antigravity", [], false), account("opencode", [], false)] })).toEqual([]);
+    expect(expandProviderWildcards(["cc/*", "cx/*", "oc/*"], { catalog, connections: [account("claude", [], false), account("opencode", [], false)] })).toEqual([]);
   });
   it("ignores restrictions on inactive accounts and honors unrestricted active accounts", () => {
-    expect(expandProviderWildcards(["ag/*"], { catalog, connections: [account("antigravity", ["sonnet"]), account("antigravity", ["haiku"], false)] })).toEqual(["ag/sonnet"]);
-    expect(expandProviderWildcards(["ag/*"], { catalog, connections: [account("antigravity", ["sonnet"]), account("antigravity", [])] })).toEqual(["ag/sonnet", "ag/haiku"]);
+    expect(expandProviderWildcards(["cc/*"], { catalog, connections: [account("claude", ["sonnet"]), account("claude", ["haiku"], false)] })).toEqual(["cc/sonnet"]);
+    expect(expandProviderWildcards(["cc/*"], { catalog, connections: [account("claude", ["sonnet"]), account("claude", [])] })).toEqual(["cc/sonnet", "cc/haiku"]);
   });
   it("enforces bare, alias-qualified and ID-qualified per-account model allowlists", () => {
-    for (const value of ["sonnet", "ag/sonnet", "antigravity/sonnet"]) {
-      expect(accountAllowsModel(account("antigravity", [value]), "sonnet", "antigravity")).toBe(true);
-      expect(accountAllowsModel(account("antigravity", [value]), "haiku", "antigravity")).toBe(false);
+    for (const value of ["sonnet", "cc/sonnet", "claude/sonnet"]) {
+      expect(accountAllowsModel(account("claude", [value]), "sonnet", "claude")).toBe(true);
+      expect(accountAllowsModel(account("claude", [value]), "haiku", "claude")).toBe(false);
     }
   });
 });
@@ -45,17 +45,17 @@ describe("retained provider wildcard expansion", () => {
 describe("actual getComboModels integration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getCustomModels.mockResolvedValue([{ providerAlias: "ag", id: "wildcard-test" }]);
+    getCustomModels.mockResolvedValue([{ providerAlias: "cc", id: "wildcard-test" }]);
     getDisabledModels.mockResolvedValue({});
-    getProviderConnections.mockResolvedValue([account("antigravity", ["wildcard-test"])]);
+    getProviderConnections.mockResolvedValue([account("claude", ["wildcard-test"])]);
   });
   it("reads persisted availability and expands before returning combo seats", async () => {
-    getComboByName.mockResolvedValue({ models: ["ag/*", "nested"] });
-    expect(await getComboModels("chat")).toEqual(["ag/wildcard-test", "nested"]);
+    getComboByName.mockResolvedValue({ models: ["cc/*", "nested"] });
+    expect(await getComboModels("chat")).toEqual(["cc/wildcard-test", "nested"]);
     expect(getProviderConnections).toHaveBeenCalledWith();
   });
   it("never dispatches literal or retired wildcards", async () => {
-    getComboByName.mockResolvedValue({ models: ["openai/*", "ag/no*", "cx/*"] });
+    getComboByName.mockResolvedValue({ models: ["openai/*", "antigravity/*", "cc/no*", "cx/*"] });
     expect(await getComboModels("chat")).toEqual([]);
   });
   it.each(["image", "webSearch", "webFetch"])("never adds chat wildcards to %s combos", async (kind) => {

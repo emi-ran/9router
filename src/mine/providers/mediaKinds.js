@@ -8,7 +8,7 @@
 // A provider still keeps every other kind it declares; only the listed kinds
 // are restricted, and legacy stored connections stay physically intact.
 export const PROVIDER_KIND_ALLOWLIST = {
-  image: ["codex", "antigravity"],
+  image: ["codex"],
   webSearch: ["brave-search", "exa", "tinyfish", "tavily"],
   webFetch: ["brave-search", "exa", "tinyfish", "tavily"],
   // Image-to-text was removed from this fork; no provider may advertise it.

@@ -82,14 +82,6 @@ describe("stripUnsupportedModalities", () => {
     expect(mimes).toEqual(["application/pdf"]);
   });
 
-  it("antigravity: strips inside request.contents", () => {
-    const body = { request: { contents: [{ role: "user", parts: [
-      { inlineData: { mimeType: "image/png", data: "x" } },
-    ] }] } };
-    stripUnsupportedModalities(body, FORMATS.ANTIGRAVITY, NO_VISION);
-    expect(body.request.contents[0].parts.some((p) => p.inlineData)).toBe(false);
-  });
-
   it("responses: strips input_image when vision:false", () => {
     const body = { input: [{ role: "user", content: [
       { type: "input_text", text: "hi" },
