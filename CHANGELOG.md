@@ -1,6 +1,9 @@
-# Unreleased
+# v0.6.5 (2026-12-22)
 
 ## Basic
+- **Removed**: the Antigravity provider and client format.
+- **Backports** (selected from upstream v0.6.3/v0.6.5): security dependency and Node.js updates, Cloudflare relay header stripping, Codex namespaced tools and Persistent effort, Claude Opus/Sonnet 5.6, small Claude, usage and performance fixes.
+- **Auto ping**: Claude pings send the Claude Code identity line and log the upstream error body.
 - **Auto ping**: with several opted-in accounts per provider, 5h window starts are now spaced 5h / N apart in priority order, so accounts no longer reset all at once. Weekly-exhausted accounts are left out of the spacing; provider-side global resets re-space themselves.
 
 ## Selected v0.6.2 backports
