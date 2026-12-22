@@ -11,6 +11,7 @@ import { getCodexUsage } from "open-sse/services/usage/codex.js";
 import { getExecutor } from "open-sse/executors/index.js";
 import { CLAUDE_CLI_SPOOF_HEADERS } from "open-sse/providers/shared.js";
 import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
+import { CLAUDE_SYSTEM_PROMPT } from "open-sse/config/appConstants.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { refreshAndUpdateCredentials } from "@/app/api/usage/[connectionId]/route.js";
 import { QUOTA_AUTOPING_CONFIG } from "@/shared/constants/config";
@@ -118,11 +119,17 @@ async function sendClaudePing(connection, providerConfig, proxyOptions, deps) {
     body: JSON.stringify({
       model: providerConfig.pingModel,
       max_tokens: providerConfig.pingMaxTokens,
+      // OAuth requests without the Claude Code identity line are rejected (429).
+      system: [{ type: "text", text: CLAUDE_SYSTEM_PROMPT }],
       messages: [{ role: "user", content: providerConfig.pingText }],
     }),
   }, proxyOptions);
-  if (!res.ok) console.warn(`[AutoPing] claude:${connection.id}: upstream returned ${res.status}`);
-  try { await drainResponseBody(res); } catch { /* the status already decides the outcome */ }
+  let body = "";
+  try {
+    if (res.ok) await drainResponseBody(res);
+    else body = (await res.text()).slice(0, 300);
+  } catch { /* the status already decides the outcome */ }
+  if (!res.ok) console.warn(`[AutoPing] claude:${connection.id}: upstream returned ${res.status} ${body}`);
   return res.ok;
 }
 
