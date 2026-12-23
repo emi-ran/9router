@@ -152,6 +152,9 @@ After HTTP acceptance, the next scheduler tick (normally within a minute) bypass
 Only a future five-hour session reset produces `session confirmed` and saves the ping.
 A missing or expired reset produces `session unconfirmed` and a 15-minute cooldown.
 Pending checks are in memory and do not survive a server restart.
+At startup and when a Claude account is switched on, AutoPing requests fresh usage immediately.
+Only a confirmed idle session bypasses the recent-ping guard. Active windows, failure cooldowns,
+weekly limits and spacing between accounts still apply.
 
 Claude Code (`cc`) can be connected from Providers using its OAuth authorization code. Paste the code returned by Anthropic into the manual input. This uses a Claude subscription and may be subject to Anthropic restrictions or account risk; it is not an Anthropic API-key integration. Claude quota reporting uses the OAuth usage endpoint. The integration has only been tested offline; upstream authentication, models and streaming require live verification.
 

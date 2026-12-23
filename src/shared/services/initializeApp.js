@@ -70,7 +70,7 @@ async function runHeavyStartup() {
 
   if (hasQuotaAutoPingEnabled(settings)) {
     import("@/shared/services/quotaAutoPing")
-      .then(({ startQuotaAutoPing }) => startQuotaAutoPing())
+      .then(({ configureQuotaAutoPing }) => configureQuotaAutoPing(settings))
       .catch((e) => console.log("[AutoPing] scheduler start failed:", e.message));
   }
 

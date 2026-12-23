@@ -201,17 +201,23 @@ function shouldSkipAfterFailure(state, key, nowMs = Date.now()) {
 // Reports where one account stands: null (unusable now, not part of the rotation),
 // { unknown } (first look, cannot tell running from idle), { startedAt } (window running)
 // or { ping } (no running window, ready to be started).
-async function inspectConnection(conn, provider, providerConfig, handler, deps, state) {
+async function inspectConnection(conn, provider, providerConfig, handler, deps, state, immediate) {
   const key = cacheKey(provider, conn.id);
+  const report = (reason) => {
+    if (immediate) console.log(`[AutoPing] ${key}: activation check: ${reason}`);
+  };
 
   // resetAt is stable for time-based windows; Codex polls every tick because inactive windows slide forward.
   const cachedReset = state.resetCache[key];
-  if (!providerConfig.pingWhenResetAtSlides && cachedReset && Date.now() < new Date(cachedReset).getTime() - C.refreshAheadMs) {
+  if (!immediate && !providerConfig.pingWhenResetAtSlides && cachedReset && Date.now() < new Date(cachedReset).getTime() - C.refreshAheadMs) {
     return { startedAt: new Date(cachedReset).getTime() - C.windowMs };
   }
 
   // Avoid hammering provider auth/quota endpoints if a ping failed recently.
-  if (shouldSkipAfterFailure(state, key)) return null;
+  if (shouldSkipAfterFailure(state, key)) {
+    report("failure cooldown");
+    return null;
+  }
 
   const proxyCfg = await deps.resolveConnectionProxyConfig(conn.providerSpecificData);
   const proxyOptions = buildProxyOptions(proxyCfg);
@@ -228,7 +234,7 @@ async function inspectConnection(conn, provider, providerConfig, handler, deps, 
 
   // Give Claude one scheduler tick to publish the window, then bypass the 5-minute cache.
   const pending = state.pendingClaude?.[key];
-  const usage = pending
+  const usage = pending || immediate
     ? await handler.getUsage(connection.accessToken, proxyOptions, { force: true })
     : await handler.getUsage(connection.accessToken, proxyOptions);
   const quotas = usage?.quotas || {};
@@ -253,24 +259,41 @@ async function inspectConnection(conn, provider, providerConfig, handler, deps, 
   }
   // No running window: the provider reports an untouched quota without a reset time.
   const idle = providerConfig.pingWhenIdle === true && !resetAt && toFiniteNumber(quota?.used) === 0;
-  if (!resetAt && !idle) return null;
+  if (!resetAt && !idle) {
+    report("no usable session quota");
+    return null;
+  }
+  if (immediate && resetAt && !Number.isFinite(Date.parse(resetAt))) {
+    report("invalid session reset");
+    return null;
+  }
 
   if (resetAt) state.resetCache[key] = resetAt;
   else delete state.resetCache[key];
 
   if (providerConfig.skipWhenBlockingQuotaExhausted && hasExhaustedBlockingQuota(quotas, providerConfig.quotaKey)) return null;
-  if (providerConfig.weeklyQuotaKey && isQuotaExhausted(quotas[providerConfig.weeklyQuotaKey])) return null;
+  if (providerConfig.weeklyQuotaKey && isQuotaExhausted(quotas[providerConfig.weeklyQuotaKey])) {
+    report("weekly quota exhausted");
+    return null;
+  }
 
   const now = Date.now();
   const resetKey = resetAt ? normalizeResetKey(resetAt) : null;
   const lastPingedResetKey = connection.lastPingedResetKey || normalizeResetKey(connection.lastPingedResetAt);
 
   const runningSince = resetAt ? new Date(resetAt).getTime() - C.windowMs : null;
-  if (isQuotaExhausted(quota)) return { startedAt: runningSince };
+  if (isQuotaExhausted(quota)) {
+    report("session quota exhausted");
+    return { startedAt: runningSince };
+  }
+  if (immediate && resetAt && Date.parse(resetAt) > now) {
+    report(`session active (reset ${resetAt})`);
+    return { startedAt: runningSince };
+  }
 
   const lastPingAtMs = new Date(connection.lastPingAt).getTime();
   const pingedAt = Number.isFinite(lastPingAtMs) ? lastPingAtMs : null;
-  if (wasPingedRecently(connection, providerConfig.minPingIntervalMs, now)) return { startedAt: pingedAt };
+  if (!(immediate && idle) && wasPingedRecently(connection, providerConfig.minPingIntervalMs, now)) return { startedAt: pingedAt };
 
   // Claude waits for reset. Codex pings only when resetAt slides, which means the 5h window is inactive.
   if (!idle && !shouldPingForReset(providerConfig, cachedReset, resetAt, now)) {
@@ -286,6 +309,7 @@ async function inspectConnection(conn, provider, providerConfig, handler, deps, 
     if (Object.keys(cleared).length > 0) await deps.updateProviderConnection(connection.id, cleared);
   }
 
+  report(idle ? "idle, checking account spacing" : "reset due");
   return { ping: () => pingConnection(connection, provider, providerConfig, handler, proxyOptions, resetAt, resetKey, deps, state) };
 }
 
@@ -318,7 +342,7 @@ async function pingConnection(connection, provider, providerConfig, handler, pro
 }
 
 // Starts waiting accounts in priority order, keeping starts windowMs / N apart.
-async function runProvider(provider, providerConfig, handler, targets, deps, state) {
+async function runProvider(provider, providerConfig, handler, targets, deps, state, requested) {
   const fail = (conn, e) => {
     state.failureCache[cacheKey(provider, conn.id)] = Date.now();
     console.warn(`[AutoPing] ${provider}:${conn.id}: ${e.message}`);
@@ -327,7 +351,15 @@ async function runProvider(provider, providerConfig, handler, targets, deps, sta
   const members = [];
   for (const conn of targets) {
     try {
-      const member = await inspectConnection(conn, provider, providerConfig, handler, deps, state);
+      // An activation must not advance another ping's scheduled verification.
+      const pending = state.pendingClaude?.[cacheKey(provider, conn.id)];
+      if (requested && pending) {
+        members.push({ conn, startedAt: Date.parse(pending.lastPingAt) });
+        if (requested.has(conn.id)) console.log(`[AutoPing] claude:${conn.id}: awaiting session check`);
+        continue;
+      }
+      const immediate = requested?.has(conn.id);
+      const member = await inspectConnection(conn, provider, providerConfig, handler, deps, state, immediate);
       if (member) members.push({ conn, ...member });
     } catch (e) {
       fail(conn, e);
@@ -339,7 +371,11 @@ async function runProvider(provider, providerConfig, handler, targets, deps, sta
   const gapMs = C.windowMs / members.length - 2 * C.tickIntervalMs;
   let latestStart = Math.max(-Infinity, ...members.map((member) => member.startedAt ?? -Infinity));
   for (const { conn, ping } of members) {
-    if (!ping || Date.now() - latestStart < gapMs) continue;
+    if (!ping || (requested && !requested.has(conn.id))) continue;
+    if (Date.now() - latestStart < gapMs) {
+      if (requested) console.log(`[AutoPing] claude:${conn.id}: waiting for account spacing`);
+      continue;
+    }
     try {
       if (await ping()) latestStart = Date.now();
     } catch (e) {
@@ -363,10 +399,16 @@ function createDefaultDeps() {
 export async function runQuotaAutoPingTick(deps = createDefaultDeps(), state = g) {
   if (state.running) return;
   state.running = true;
+  // Snapshot requests so a toggle during an in-flight tick gets its own turn.
+  const startup = state.starting;
+  state.starting = false;
+  const requested = state.requestedClaude;
+  state.requestedClaude = null;
   try {
     const settings = await deps.getSettings();
 
     for (const [provider, providerConfig] of Object.entries(C.providers)) {
+      if (requested && !startup && provider !== "claude") continue;
       const handler = providerHandlers[provider];
       if (!handler) continue;
 
@@ -375,17 +417,23 @@ export async function runQuotaAutoPingTick(deps = createDefaultDeps(), state = g
 
       const conns = await deps.getProviderConnections({ provider, isActive: true });
       const targets = conns.filter((conn) => conn.authType === "oauth" && enabledMap[conn.id] === true);
-      await runProvider(provider, providerConfig, handler, targets, deps, state);
+      const checks = provider === "claude" ? requested : null;
+      if (checks && !targets.some((conn) => checks.has(conn.id))) {
+        console.log("[AutoPing] activation check: no matching active Claude OAuth account");
+      }
+      await runProvider(provider, providerConfig, handler, targets, deps, state, checks);
     }
   } catch (e) {
     console.warn("[AutoPing] tick error:", e.message);
   } finally {
     state.running = false;
+    if (state.requestedClaude?.size && state.interval) void runQuotaAutoPingTick(deps, state);
   }
 }
 
 export function startQuotaAutoPing() {
   if (g.interval) return;
+  g.starting = true;
   console.log("[AutoPing] scheduler started");
   runQuotaAutoPingTick().catch(() => {});
   g.interval = setInterval(() => { runQuotaAutoPingTick().catch(() => {}); }, C.tickIntervalMs);
@@ -403,6 +451,18 @@ export function configureQuotaAutoPing(settings) {
   const enabled = Object.values(C.providers).some((providerConfig) =>
     Object.values(settings?.[providerConfig.settingsKey]?.connections || {}).some(Boolean)
   );
-  if (enabled) startQuotaAutoPing();
-  else stopQuotaAutoPing();
+  const active = new Set(Object.entries(settings.claudeAutoPing?.connections || {})
+    .filter(([, value]) => value === true).map(([id]) => id));
+  const added = [...active].filter((id) => !g.activeClaude?.has(id));
+  g.activeClaude = active;
+  if (!enabled) {
+    g.requestedClaude = null;
+    stopQuotaAutoPing();
+    return;
+  }
+  if (added.length) {
+    g.requestedClaude = new Set([...(g.requestedClaude || []), ...added]);
+  }
+  if (!g.interval) startQuotaAutoPing();
+  else if (added.length) void runQuotaAutoPingTick();
 }
