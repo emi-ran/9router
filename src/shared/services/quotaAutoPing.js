@@ -226,10 +226,31 @@ async function inspectConnection(conn, provider, providerConfig, handler, deps, 
     return null;
   }
 
-  const usage = await handler.getUsage(connection.accessToken, proxyOptions);
+  // Give Claude one scheduler tick to publish the window, then bypass the 5-minute cache.
+  const pending = state.pendingClaude?.[key];
+  const usage = pending
+    ? await handler.getUsage(connection.accessToken, proxyOptions, { force: true })
+    : await handler.getUsage(connection.accessToken, proxyOptions);
   const quotas = usage?.quotas || {};
   const quota = quotas?.[providerConfig.quotaKey];
   const resetAt = quota?.resetAt || null;
+  if (pending) {
+    delete state.pendingClaude[key];
+    const resetMs = Date.parse(resetAt);
+    if (!(resetMs > Date.now())) {
+      state.failureCache[key] = Date.now();
+      const reason = !quota ? "quota unavailable" : resetAt ? "no future reset" : "no reset time";
+      console.warn(`[AutoPing] claude:${connection.id}: session unconfirmed (${reason}), backing off`);
+      return null;
+    }
+    state.resetCache[key] = resetAt;
+    await deps.updateProviderConnection(connection.id, {
+      ...pending,
+      updatedAt: new Date().toISOString(),
+    });
+    console.log(`[AutoPing] claude:${connection.id}: session confirmed (reset ${resetAt})`);
+    return { startedAt: resetMs - C.windowMs };
+  }
   // No running window: the provider reports an untouched quota without a reset time.
   const idle = providerConfig.pingWhenIdle === true && !resetAt && toFiniteNumber(quota?.used) === 0;
   if (!resetAt && !idle) return null;
@@ -280,11 +301,18 @@ async function pingConnection(connection, provider, providerConfig, handler, pro
   }
 
   delete state.failureCache[key];
-  await deps.updateProviderConnection(connection.id, {
+  const pingRecord = {
     ...(resetAt ? { lastPingedResetAt: resetAt, lastPingedResetKey: resetKey } : {}),
     lastPingAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  });
+  };
+  if (provider === "claude") {
+    // Reserve this rotation slot immediately, but only persist a verified ping.
+    state.pendingClaude ??= {};
+    state.pendingClaude[key] = pingRecord;
+    console.log(`[AutoPing] claude:${connection.id}: ${providerConfig.pingModel} accepted, awaiting session check`);
+    return true;
+  }
+  await deps.updateProviderConnection(connection.id, { ...pingRecord, updatedAt: pingRecord.lastPingAt });
   console.log(`[AutoPing] ${provider}:${connection.id}: ping sent (reset ${resetAt || "idle"})`);
   return true;
 }

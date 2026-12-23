@@ -27,9 +27,9 @@ vi.mock("@/shared/constants/config", () => ({
       claude: {
         settingsKey: "claudeAutoPing",
         quotaKey: "session (5h)",
-        pingModel: "claude-haiku-5-5",
-        pingText: "hi",
-        pingMaxTokens: 1,
+        pingModel: "claude-sonnet-5-6",
+        pingText: "Explain in one short sentence why a leap year has 366 days.",
+        pingMaxTokens: 64,
         pingWhenIdle: true,
         weeklyQuotaKey: "weekly (7d)",
         minPingIntervalMs: 600000,
@@ -374,7 +374,7 @@ describe("quota auto-ping", () => {
     const [url, init] = deps.proxyAwareFetch.mock.calls[0];
     expect(url).toContain("api.anthropic.com/v1/messages");
     expect(init.headers.Authorization).toBe("Bearer token");
-    expect(JSON.parse(init.body)).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 1 });
+    expect(JSON.parse(init.body)).toMatchObject({ model: "claude-sonnet-5-6", max_tokens: 64 });
     expect(deps.getExecutor).not.toHaveBeenCalled();
   });
 
@@ -390,6 +390,14 @@ describe("quota auto-ping", () => {
   it("starts a Claude 5h window when none is running", async () => {
     optInClaude({ "session (5h)": idleSession, "weekly (7d)": { used: 8, total: 100 } });
     await runQuotaAutoPingTick(deps, state);
+    expect(deps.proxyAwareFetch).toHaveBeenCalledTimes(1);
+    expect(deps.updateProviderConnection).not.toHaveBeenCalled();
+    getClaudeUsage.mockResolvedValueOnce({
+      quotas: { "session (5h)": { ...idleSession, resetAt: "2026-01-01T17:00:00.000Z" } },
+    });
+    vi.setSystemTime(new Date("2026-01-01T12:01:00.000Z"));
+    await runQuotaAutoPingTick(deps, state);
+    expect(getClaudeUsage).toHaveBeenLastCalledWith("token", expect.anything(), { force: true });
     expect(deps.proxyAwareFetch).toHaveBeenCalledTimes(1);
     const saved = deps.updateProviderConnection.mock.calls[0][1];
     expect(saved.lastPingAt).toBe("2026-01-01T12:00:00.000Z");

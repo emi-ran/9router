@@ -73,9 +73,9 @@ export const QUOTA_AUTOPING_CONFIG = {
     claude: {
       settingsKey: "claudeAutoPing",    // preserve existing settings contract
       quotaKey: "session (5h)",         // quota key returned by usage handler
-      pingModel: "claude-haiku-5-5",
-      pingText: "hi",
-      pingMaxTokens: 1,
+      pingModel: "claude-sonnet-5-6",
+      pingText: "Explain in one short sentence why a leap year has 366 days.",
+      pingMaxTokens: 64,
       // Claude reports no reset time while no 5h window is running; ping then to start one.
       pingWhenIdle: true,
       weeklyQuotaKey: "weekly (7d)",
