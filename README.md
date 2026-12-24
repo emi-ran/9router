@@ -29,6 +29,9 @@ Development/start scripts default to port `20127`. CLI launcher defaults to
 live account storage for tests. Source builds are private package `9router-app`;
 upstream published npm/Docker artifacts are not releases of this reduced fork.
 
+The Docker image listens on port `20128` by default. Mount a persistent volume
+at `/app/data` and check `GET /api/health` after the container starts.
+
 Keep npm lockfiles and project documentation in Git. Dependency directories,
 local Next.js build outputs and Playwright capture logs are ignored; `.env`
 files remain private, with `.env.example` available as a tracked template.
